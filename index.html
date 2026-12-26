@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; connect-src 'self' https://www.googleapis.com; media-src 'self' https://www.youtube.com; base-uri 'self'; form-action 'self'">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <title>YTDisplay</title>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar" aria-label="Barra principale">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true">▶</span>
+        <span class="brand-name">YTDisplay</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="exitBtn" class="btn-mini btn-exit" type="button" aria-label="Esci da YTDisplay">Esci</button>
+      </div>
+    </header>
+
+    <main class="views">
+      <!-- VISTA 1: HOME / TENDENZE -->
+      <section id="view-home" class="view active" aria-label="Home e tendenze">
+        <div class="chips" role="group" aria-label="Categorie">
+          <button class="chip active" type="button" data-cat="0">Tendenze</button>
+          <button class="chip" type="button" data-cat="10">Musica</button>
+          <button class="chip" type="button" data-cat="20">Gaming</button>
+          <button class="chip" type="button" data-cat="28">Tech</button>
+          <button class="chip" type="button" data-cat="25">News</button>
+          <button class="chip" type="button" data-cat="17">Sport</button>
+        </div>
+        <div id="homeStatus" class="status-line hidden" role="status" aria-live="polite"></div>
+        <div id="homeList" class="video-list" role="list" aria-label="Video di tendenza"></div>
+      </section>
+
+      <!-- VISTA 2: CERCA -->
+      <section id="view-search" class="view" aria-label="Cerca su YouTube">
+        <form id="searchForm" class="search-card">
+          <div class="input-row">
+            <input
+              id="searchInput"
+              type="text"
+              placeholder="Cerca video, canali, playlist…"
+              autocomplete="off"
+              enterkeyhint="search">
+            <button id="clearSearchBtn" class="icon-btn hidden" type="button" aria-label="Cancella ricerca">×</button>
+            <button id="voiceSearchBtn" class="icon-btn" type="button" aria-label="Ricerca vocale">🎤</button>
+          </div>
+          <div class="filter-row">
+            <select id="typeFilter" aria-label="Tipo di risultato">
+              <option value="video">Video</option>
+              <option value="channel">Canali</option>
+              <option value="playlist">Playlist</option>
+            </select>
+            <select id="orderFilter" aria-label="Ordina per">
+              <option value="relevance">Rilevanza</option>
+              <option value="date">Più recenti</option>
+              <option value="viewCount">Visualizzazioni</option>
+              <option value="rating">Valutazione</option>
+            </select>
+            <select id="durationFilter" aria-label="Durata video">
+              <option value="any">Tutte</option>
+              <option value="short">Brevi (&lt;4m)</option>
+              <option value="medium">Medi (4-20m)</option>
+              <option value="long">Lunghi (&gt;20m)</option>
+            </select>
+            <button id="searchBtn" class="btn primary" type="submit">Cerca</button>
+          </div>
+        </form>
+        <div id="searchStatus" class="status-line hidden" role="status" aria-live="polite"></div>
+        <div id="searchResults" class="video-list" role="list" aria-label="Risultati ricerca"></div>
+        <button id="loadMoreBtn" class="btn secondary full-btn hidden" type="button">Carica altri</button>
+      </section>
+
+      <!-- VISTA 3: PLAYER -->
+      <section id="view-player" class="view" aria-label="Lettore video">
+        <div class="player-wrap">
+          <div id="ytPlayerMount" class="player-frame" aria-label="Video YouTube"></div>
+        </div>
+
+        <div class="player-controls" role="group" aria-label="Controlli riproduzione">
+          <button id="back10Btn" class="btn secondary ctrl-btn" type="button" aria-label="Indietro 10 secondi">−10s</button>
+          <button id="playPauseBtn" class="btn primary ctrl-btn" type="button" aria-label="Play o Pausa">Play/Pausa</button>
+          <button id="fwd10Btn" class="btn secondary ctrl-btn" type="button" aria-label="Avanti 10 secondi">+10s</button>
+          <button id="speedBtn" class="btn secondary ctrl-btn" type="button" aria-label="Velocità di riproduzione">1× </button>
+          <button id="saveLaterBtn" class="btn secondary ctrl-btn" type="button" aria-label="Salva in Guarda più tardi">☆ Salva</button>
+        </div>
+
+        <div id="playerMeta" class="player-meta">
+          <h1 id="playerTitle" class="player-title">Nessun video selezionato</h1>
+          <div class="player-sub-row">
+            <button id="playerChannelBtn" class="channel-link" type="button">—</button>
+            <span id="playerStats" class="player-stats"></span>
+          </div>
+        </div>
+
+        <div class="subtabs" role="tablist" aria-label="Dettagli video">
+          <button class="subtab active" type="button" role="tab" data-subtab="related">Correlati</button>
+          <button class="subtab" type="button" role="tab" data-subtab="comments">Commenti</button>
+          <button class="subtab" type="button" role="tab" data-subtab="desc">Info</button>
+        </div>
+
+        <div id="playerRelated" class="subpanel active video-list" role="list"></div>
+        <div id="playerComments" class="subpanel comment-list" role="list"></div>
+        <div id="playerDesc" class="subpanel desc-box"></div>
+      </section>
+
+      <!-- VISTA 4: LIBRERIA LOCALE -->
+      <section id="view-library" class="view" aria-label="Libreria locale">
+        <div class="subtabs" role="tablist" aria-label="Sezioni libreria">
+          <button class="subtab active" type="button" role="tab" data-lib="saved">Salvati</button>
+          <button class="subtab" type="button" role="tab" data-lib="history">Cronologia</button>
+          <button class="subtab" type="button" role="tab" data-lib="channels">Canali</button>
+        </div>
+        <div id="libSaved" class="subpanel active video-list" role="list"></div>
+        <div id="libHistory" class="subpanel video-list" role="list"></div>
+        <div id="libChannels" class="subpanel video-list" role="list"></div>
+        <div class="lib-footer">
+          <button id="clearLibBtn" class="btn danger btn-mini" type="button">Svuota sezione</button>
+        </div>
+      </section>
+
+      <!-- VISTA 5: API KEY -->
+      <section id="view-key" class="view" aria-label="Impostazioni chiave API">
+        <div class="key-card">
+          <h2 class="section-title">YouTube Data API v3</h2>
+          <p class="helper">
+            La chiave resta salvata <strong>solo in locale</strong> su questo dispositivo (<code>localStorage</code>).
+            Serve per ricerca, tendenze, canali, playlist e commenti.
+          </p>
+          <label class="label" for="apiKeyInput">API KEY</label>
+          <input id="apiKeyInput" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+          <div class="key-actions">
+            <button id="saveKeyBtn" class="btn primary" type="button">Salva e attiva</button>
+            <button id="removeKeyBtn" class="btn danger" type="button">Rimuovi</button>
+          </div>
+          <div id="keyStatus" class="status-line hidden" role="status" aria-live="polite"></div>
+
+          <div class="key-help">
+            <p><strong>Come ottenerla:</strong></p>
+            <ol>
+              <li>Apri Google Cloud Console e crea un progetto.</li>
+              <li>Abilita solo <strong>YouTube Data API v3</strong>.</li>
+              <li>Crea una API key e limitane l'uso al tuo dominio HTTPS.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Navigazione principale">
+      <button class="tab active" type="button" data-view="home">Home</button>
+      <button class="tab" type="button" data-view="search">Cerca</button>
+      <button class="tab" type="button" data-view="player">Player</button>
+      <button class="tab" type="button" data-view="library">Libreria</button>
+      <button class="tab" type="button" data-view="key">Key</button>
+    </nav>
+  </div>
+
+  <!-- Overlay conferma uscita (anti-pinch accidentale) -->
+  <div id="exitConfirmOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="exitConfirmTitle">
+    <div class="overlay-card">
+      <p id="exitConfirmTitle" class="overlay-title">Uscire da YTDisplay?</p>
+      <div class="overlay-actions">
+        <button id="cancelExitBtn" class="btn secondary big-btn" type="button">Annulla</button>
+        <button id="confirmExitBtn" class="btn danger big-btn" type="button">Conferma uscita</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Standby -->
+  <div id="standbyOverlay" class="overlay standby hidden" role="status" aria-live="polite">
+    <div class="overlay-card">
+      <p class="overlay-title">YTDisplay in pausa — chiudi con gesto Home</p>
+      <button id="reopenBtn" class="btn primary big-btn" type="button">Riapri</button>
+    </div>
+  </div>
+
+  <script src="https://www.youtube.com/iframe_api" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

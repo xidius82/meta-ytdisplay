@@ -1,0 +1,694 @@
+(() => {
+  'use strict';
+
+  const STORAGE = {
+    apiKey: 'ytdisplay_api_key',
+    saved: 'ytdisplay_saved',
+    history: 'ytdisplay_history',
+    channels: 'ytdisplay_channels',
+  };
+
+  const API_BASE = 'https://www.googleapis.com/youtube/v3';
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+
+  const state = {
+    apiKey: localStorage.getItem(STORAGE.apiKey) || '',
+    currentView: 'home',
+    currentCat: '0',
+    searchQuery: '',
+    nextPageToken: '',
+    ytReady: false,
+    player: null,
+    currentVideo: null,
+    speedIndex: 1,
+    activeLib: 'saved',
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  // Storage helpers
+  function loadList(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveList(key, list) {
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  function formatNumber(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return '';
+    if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace('.0', '')}M`;
+    if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace('.0', '')}K`;
+    return String(num);
+  }
+
+  function formatDuration(iso) {
+    if (!iso) return '';
+    const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+    if (!m) return '';
+    const h = Number(m[1] || 0);
+    const min = Number(m[2] || 0);
+    const sec = Number(m[3] || 0);
+    if (h > 0) return `${h}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+    return `${min}:${String(sec).padStart(2, '0')}`;
+  }
+
+  function decodeHtml(str) {
+    const el = document.createElement('textarea');
+    el.innerHTML = str || '';
+    return el.value;
+  }
+
+  function setStatus(el, msg, kind = '') {
+    if (!el) return;
+    if (!msg) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      el.classList.remove('error', 'ok');
+      return;
+    }
+    el.textContent = msg;
+    el.classList.remove('hidden', 'error', 'ok');
+    if (kind) el.classList.add(kind);
+  }
+
+  // Navigation
+  function switchView(name) {
+    state.currentView = name;
+    $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
+    $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === name));
+    if (name === 'library') renderLibrary();
+    if (name === 'home' && !$('#homeList').children.length && state.apiKey) {
+      loadTrending(state.currentCat);
+    }
+  }
+
+  // YouTube Data API v3 helper
+  async function ytFetch(endpoint, params = {}) {
+    if (!state.apiKey) {
+      throw new Error('Inserisci prima la tua YouTube Data API v3 key nella scheda Key.');
+    }
+    const url = new URL(`${API_BASE}/${endpoint}`);
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+    });
+    url.searchParams.set('key', state.apiKey);
+
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      let detail = `Errore HTTP ${res.status}`;
+      try {
+        const data = await res.json();
+        if (data?.error?.message) detail = data.error.message;
+      } catch {
+        // ignore parse errors
+      }
+      throw new Error(detail);
+    }
+    return res.json();
+  }
+
+  // Card rendering
+  function createCard(item, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'card';
+    btn.setAttribute('role', 'listitem');
+
+    const img = document.createElement('img');
+    img.className = item.kind === 'channel' ? 'card-thumb round' : 'card-thumb';
+    img.loading = 'lazy';
+    img.alt = '';
+    img.src = item.thumb || './icon.svg';
+
+    const body = document.createElement('div');
+    body.className = 'card-body';
+
+    const title = document.createElement('div');
+    title.className = 'card-title';
+    title.textContent = item.title || 'Senza titolo';
+
+    const meta = document.createElement('div');
+    meta.className = 'card-meta';
+    if (item.badge) {
+      const badge = document.createElement('span');
+      badge.className = 'card-badge';
+      badge.textContent = item.badge;
+      meta.appendChild(badge);
+    }
+    const metaText = document.createElement('span');
+    metaText.textContent = item.meta || item.channelTitle || '';
+    meta.appendChild(metaText);
+
+    body.append(title, meta);
+    btn.append(img, body);
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function renderItems(container, items) {
+    container.innerHTML = '';
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'status-line';
+      empty.textContent = 'Nessun elemento trovato.';
+      container.appendChild(empty);
+      return;
+    }
+    items.forEach((item) => {
+      container.appendChild(
+        createCard(item, () => {
+          if (item.kind === 'channel') {
+            openChannel(item);
+          } else if (item.kind === 'playlist') {
+            openPlaylist(item);
+          } else {
+            openVideo(item);
+          }
+        })
+      );
+    });
+  }
+
+  function mapVideoItem(v) {
+    const sn = v.snippet || {};
+    const st = v.statistics || {};
+    const cd = v.contentDetails || {};
+    const dur = formatDuration(cd.duration);
+    const views = st.viewCount ? `${formatNumber(st.viewCount)} visual.` : '';
+    return {
+      kind: 'video',
+      id: typeof v.id === 'string' ? v.id : v.id?.videoId,
+      title: decodeHtml(sn.title),
+      channelId: sn.channelId || '',
+      channelTitle: decodeHtml(sn.channelTitle),
+      description: sn.description || '',
+      thumb: sn.thumbnails?.medium?.url || sn.thumbnails?.high?.url || sn.thumbnails?.default?.url || '',
+      badge: dur,
+      meta: [decodeHtml(sn.channelTitle), views].filter(Boolean).join(' • '),
+      views: st.viewCount || '',
+      likes: st.likeCount || '',
+    };
+  }
+
+  function mapSearchItem(it) {
+    const sn = it.snippet || {};
+    const idObj = it.id || {};
+    if (idObj.kind === 'youtube#channel' || idObj.channelId) {
+      return {
+        kind: 'channel',
+        id: idObj.channelId,
+        title: decodeHtml(sn.title),
+        channelId: idObj.channelId,
+        channelTitle: decodeHtml(sn.title),
+        thumb: sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '',
+        badge: 'CANALE',
+        meta: decodeHtml(sn.description || ''),
+      };
+    }
+    if (idObj.kind === 'youtube#playlist' || idObj.playlistId) {
+      return {
+        kind: 'playlist',
+        id: idObj.playlistId,
+        title: decodeHtml(sn.title),
+        channelId: sn.channelId || '',
+        channelTitle: decodeHtml(sn.channelTitle),
+        thumb: sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '',
+        badge: 'PLAYLIST',
+        meta: decodeHtml(sn.channelTitle),
+      };
+    }
+    return {
+      kind: 'video',
+      id: idObj.videoId,
+      title: decodeHtml(sn.title),
+      channelId: sn.channelId || '',
+      channelTitle: decodeHtml(sn.channelTitle),
+      description: sn.description || '',
+      thumb: sn.thumbnails?.medium?.url || sn.thumbnails?.high?.url || sn.thumbnails?.default?.url || '',
+      badge: '',
+      meta: decodeHtml(sn.channelTitle),
+    };
+  }
+
+  // Home / Trending
+  async function loadTrending(categoryId = '0') {
+    const status = $('#homeStatus');
+    const list = $('#homeList');
+    if (!state.apiKey) {
+      list.innerHTML = '';
+      setStatus(status, 'Vai nella scheda Key e inserisci la tua YouTube Data API v3 key per vedere le tendenze.', 'error');
+      return;
+    }
+    setStatus(status, 'Caricamento tendenze…');
+    try {
+      const data = await ytFetch('videos', {
+        part: 'snippet,contentDetails,statistics',
+        chart: 'mostPopular',
+        regionCode: 'IT',
+        maxResults: 20,
+        videoCategoryId: categoryId !== '0' ? categoryId : undefined,
+      });
+      const items = (data.items || []).map(mapVideoItem);
+      setStatus(status, '');
+      renderItems(list, items);
+    } catch (err) {
+      setStatus(status, err.message, 'error');
+    }
+  }
+
+  // Search
+  async function runSearch(append = false) {
+    const status = $('#searchStatus');
+    const list = $('#searchResults');
+    const loadMoreBtn = $('#loadMoreBtn');
+    const query = $('#searchInput').value.trim();
+    if (!query) {
+      setStatus(status, 'Scrivi qualcosa da cercare.', 'error');
+      return;
+    }
+    const type = $('#typeFilter').value;
+    const order = $('#orderFilter').value;
+    const duration = $('#durationFilter').value;
+
+    state.searchQuery = query;
+    if (!append) {
+      state.nextPageToken = '';
+      list.innerHTML = '';
+    }
+    setStatus(status, 'Ricerca in corso…');
+    loadMoreBtn.classList.add('hidden');
+
+    try {
+      const data = await ytFetch('search', {
+        part: 'snippet',
+        q: query,
+        type,
+        order,
+        maxResults: 15,
+        pageToken: append ? state.nextPageToken : undefined,
+        videoDuration: type === 'video' && duration !== 'any' ? duration : undefined,
+      });
+      state.nextPageToken = data.nextPageToken || '';
+      const items = (data.items || []).map(mapSearchItem);
+      setStatus(status, '');
+      if (append) {
+        items.forEach((item) => {
+          list.appendChild(
+            createCard(item, () => {
+              if (item.kind === 'channel') openChannel(item);
+              else if (item.kind === 'playlist') openPlaylist(item);
+              else openVideo(item);
+            })
+          );
+        });
+      } else {
+        renderItems(list, items);
+      }
+      if (state.nextPageToken) loadMoreBtn.classList.remove('hidden');
+    } catch (err) {
+      setStatus(status, err.message, 'error');
+    }
+  }
+
+  // Channel & Playlist helpers
+  function openChannel(item) {
+    saveChannelLocally(item);
+    switchView('search');
+    $('#searchInput').value = item.channelTitle || item.title;
+    $('#typeFilter').value = 'video';
+    runSearch(false);
+  }
+
+  function saveChannelLocally(item) {
+    if (!item.channelId && !item.id) return;
+    const id = item.channelId || item.id;
+    const channels = loadList(STORAGE.channels).filter((c) => c.id !== id);
+    channels.unshift({
+      kind: 'channel',
+      id,
+      channelId: id,
+      title: item.channelTitle || item.title,
+      channelTitle: item.channelTitle || item.title,
+      thumb: item.thumb || './icon.svg',
+      badge: 'CANALE',
+      meta: 'Salvato localmente',
+    });
+    saveList(STORAGE.channels, channels.slice(0, 30));
+  }
+
+  function openPlaylist(item) {
+    switchView('player');
+    state.currentVideo = item;
+    $('#playerTitle').textContent = item.title;
+    $('#playerChannelBtn').textContent = item.channelTitle || 'Playlist';
+    $('#playerStats').textContent = 'Playlist';
+    loadOrCreatePlayer({ listType: 'playlist', list: item.id });
+    $('#playerRelated').innerHTML = '';
+    $('#playerComments').innerHTML = '<div class="status-line">Apri un singolo video per vedere i commenti.</div>';
+    $('#playerDesc').textContent = item.meta || 'Playlist YouTube';
+  }
+
+  // YouTube IFrame Player API
+  window.onYouTubeIframeAPIReady = () => {
+    state.ytReady = true;
+    if (state.currentVideo) {
+      if (state.currentVideo.kind === 'playlist') {
+        loadOrCreatePlayer({ listType: 'playlist', list: state.currentVideo.id });
+      } else {
+        loadOrCreatePlayer({ videoId: state.currentVideo.id });
+      }
+    }
+  };
+
+  function loadOrCreatePlayer(opts) {
+    if (!state.ytReady || !window.YT || !window.YT.Player) return;
+    if (state.player) {
+      if (opts.list) {
+        state.player.loadPlaylist({ listType: 'playlist', list: opts.list });
+      } else if (opts.videoId) {
+        state.player.loadVideoById(opts.videoId);
+      }
+      return;
+    }
+    const playerVars = {
+      autoplay: 1,
+      playsinline: 1,
+      rel: 0,
+      modestbranding: 1,
+      hl: 'it',
+    };
+    const config = {
+      width: '100%',
+      height: '100%',
+      playerVars,
+    };
+    if (opts.list) {
+      config.playerVars.listType = 'playlist';
+      config.playerVars.list = opts.list;
+    } else if (opts.videoId) {
+      config.videoId = opts.videoId;
+    }
+    state.player = new window.YT.Player('ytPlayerMount', config);
+  }
+
+  async function openVideo(item) {
+    state.currentVideo = item;
+    switchView('player');
+    $('#playerTitle').textContent = item.title;
+    $('#playerChannelBtn').textContent = item.channelTitle || 'Canale';
+    $('#playerStats').textContent = item.views ? `${formatNumber(item.views)} visual.` : '';
+    updateSaveButton();
+    pushHistory(item);
+    loadOrCreatePlayer({ videoId: item.id });
+
+    // Load full details, related, comments in parallel
+    loadVideoDetails(item.id);
+    loadRelated(item.title, item.id);
+    loadComments(item.id);
+  }
+
+  async function loadVideoDetails(videoId) {
+    try {
+      const data = await ytFetch('videos', {
+        part: 'snippet,statistics',
+        id: videoId,
+      });
+      const v = data.items?.[0];
+      if (!v) return;
+      const mapped = mapVideoItem(v);
+      state.currentVideo = { ...state.currentVideo, ...mapped };
+      $('#playerTitle').textContent = mapped.title;
+      $('#playerChannelBtn').textContent = mapped.channelTitle;
+      const stats = [];
+      if (mapped.views) stats.push(`${formatNumber(mapped.views)} visual.`);
+      if (mapped.likes) stats.push(`👍 ${formatNumber(mapped.likes)}`);
+      $('#playerStats').textContent = stats.join(' • ');
+      $('#playerDesc').textContent = mapped.description || 'Nessuna descrizione disponibile.';
+    } catch {
+      // keep existing metadata
+    }
+  }
+
+  async function loadRelated(title, currentId) {
+    const el = $('#playerRelated');
+    el.innerHTML = '<div class="status-line">Caricamento correlati…</div>';
+    try {
+      const data = await ytFetch('search', {
+        part: 'snippet',
+        q: title.slice(0, 60),
+        type: 'video',
+        maxResults: 10,
+      });
+      const items = (data.items || [])
+        .map(mapSearchItem)
+        .filter((it) => it.id && it.id !== currentId);
+      renderItems(el, items);
+    } catch (err) {
+      el.innerHTML = `<div class="status-line error">${err.message}</div>`;
+    }
+  }
+
+  async function loadComments(videoId) {
+    const el = $('#playerComments');
+    el.innerHTML = '<div class="status-line">Caricamento commenti…</div>';
+    try {
+      const data = await ytFetch('commentThreads', {
+        part: 'snippet',
+        videoId,
+        maxResults: 15,
+        order: 'relevance',
+      });
+      el.innerHTML = '';
+      const items = data.items || [];
+      if (!items.length) {
+        el.innerHTML = '<div class="status-line">Nessun commento disponibile.</div>';
+        return;
+      }
+      items.forEach((thread) => {
+        const sn = thread.snippet?.topLevelComment?.snippet;
+        if (!sn) return;
+        const card = document.createElement('div');
+        card.className = 'comment-card';
+        card.setAttribute('role', 'listitem');
+        const author = document.createElement('div');
+        author.className = 'comment-author';
+        author.textContent = sn.authorDisplayName || 'Utente';
+        const text = document.createElement('div');
+        text.className = 'comment-text';
+        text.textContent = decodeHtml(sn.textOriginal || sn.textDisplay || '');
+        card.append(author, text);
+        el.appendChild(card);
+      });
+    } catch {
+      el.innerHTML = '<div class="status-line">Commenti disabilitati o non disponibili.</div>';
+    }
+  }
+
+  // Local library
+  function pushHistory(item) {
+    const list = loadList(STORAGE.history).filter((x) => x.id !== item.id);
+    list.unshift(item);
+    saveList(STORAGE.history, list.slice(0, 40));
+  }
+
+  function isSaved(id) {
+    return loadList(STORAGE.saved).some((x) => x.id === id);
+  }
+
+  function toggleSaved(item) {
+    if (!item || !item.id) return;
+    let list = loadList(STORAGE.saved);
+    if (list.some((x) => x.id === item.id)) {
+      list = list.filter((x) => x.id !== item.id);
+    } else {
+      list.unshift(item);
+    }
+    saveList(STORAGE.saved, list.slice(0, 60));
+    updateSaveButton();
+  }
+
+  function updateSaveButton() {
+    const btn = $('#saveLaterBtn');
+    if (!state.currentVideo) {
+      btn.textContent = '☆ Salva';
+      return;
+    }
+    btn.textContent = isSaved(state.currentVideo.id) ? '★ Salvato' : '☆ Salva';
+  }
+
+  function renderLibrary() {
+    renderItems($('#libSaved'), loadList(STORAGE.saved));
+    renderItems($('#libHistory'), loadList(STORAGE.history));
+    renderItems($('#libChannels'), loadList(STORAGE.channels));
+  }
+
+  // Voice search
+  function startVoiceSearch() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setStatus($('#searchStatus'), 'Riconoscimento vocale non supportato su questo browser.', 'error');
+      return;
+    }
+    const rec = new SR();
+    rec.lang = 'it-IT';
+    rec.interimResults = false;
+    setStatus($('#searchStatus'), 'In ascolto… parla ora.');
+    rec.onresult = (e) => {
+      const text = e.results?.[0]?.[0]?.transcript || '';
+      if (text) {
+        $('#searchInput').value = text;
+        $('#clearSearchBtn').classList.remove('hidden');
+        runSearch(false);
+      }
+    };
+    rec.onerror = () => setStatus($('#searchStatus'), 'Errore microfono o nessun audio rilevato.', 'error');
+    rec.start();
+  }
+
+  // Wire UI events
+  function init() {
+    // Tabs
+    $$('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
+    // Home category chips
+    $$('.chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        $$('.chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.currentCat = chip.dataset.cat;
+        loadTrending(state.currentCat);
+      });
+    });
+
+    // Search
+    $('#searchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      runSearch(false);
+    });
+    $('#searchInput').addEventListener('input', () => {
+      $('#clearSearchBtn').classList.toggle('hidden', !$('#searchInput').value);
+    });
+    $('#clearSearchBtn').addEventListener('click', () => {
+      $('#searchInput').value = '';
+      $('#clearSearchBtn').classList.add('hidden');
+      $('#searchInput').focus();
+    });
+    $('#voiceSearchBtn').addEventListener('click', startVoiceSearch);
+    $('#loadMoreBtn').addEventListener('click', () => runSearch(true));
+
+    // Player controls
+    $('#playPauseBtn').addEventListener('click', () => {
+      if (!state.player) return;
+      const st = state.player.getPlayerState?.();
+      if (st === 1) state.player.pauseVideo();
+      else state.player.playVideo();
+    });
+    $('#back10Btn').addEventListener('click', () => {
+      if (!state.player?.getCurrentTime) return;
+      state.player.seekTo(Math.max(0, state.player.getCurrentTime() - 10), true);
+    });
+    $('#fwd10Btn').addEventListener('click', () => {
+      if (!state.player?.getCurrentTime) return;
+      state.player.seekTo(state.player.getCurrentTime() + 10, true);
+    });
+    $('#speedBtn').addEventListener('click', () => {
+      state.speedIndex = (state.speedIndex + 1) % SPEEDS.length;
+      const sp = SPEEDS[state.speedIndex];
+      $('#speedBtn').textContent = `${sp}×`;
+      state.player?.setPlaybackRate?.(sp);
+    });
+    $('#saveLaterBtn').addEventListener('click', () => toggleSaved(state.currentVideo));
+    $('#playerChannelBtn').addEventListener('click', () => {
+      if (state.currentVideo) openChannel(state.currentVideo);
+    });
+
+    // Player subtabs
+    $$('#view-player .subtab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $$('#view-player .subtab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.dataset.subtab;
+        $('#playerRelated').classList.toggle('active', target === 'related');
+        $('#playerComments').classList.toggle('active', target === 'comments');
+        $('#playerDesc').classList.toggle('active', target === 'desc');
+      });
+    });
+
+    // Library subtabs
+    $$('#view-library .subtab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $$('#view-library .subtab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.activeLib = btn.dataset.lib;
+        $('#libSaved').classList.toggle('active', state.activeLib === 'saved');
+        $('#libHistory').classList.toggle('active', state.activeLib === 'history');
+        $('#libChannels').classList.toggle('active', state.activeLib === 'channels');
+      });
+    });
+    $('#clearLibBtn').addEventListener('click', () => {
+      if (state.activeLib === 'saved') saveList(STORAGE.saved, []);
+      if (state.activeLib === 'history') saveList(STORAGE.history, []);
+      if (state.activeLib === 'channels') saveList(STORAGE.channels, []);
+      renderLibrary();
+    });
+
+    // API Key
+    $('#apiKeyInput').value = state.apiKey;
+    $('#saveKeyBtn').addEventListener('click', () => {
+      const val = $('#apiKeyInput').value.trim();
+      if (!val) {
+        setStatus($('#keyStatus'), 'Incolla una API key valida.', 'error');
+        return;
+      }
+      state.apiKey = val;
+      localStorage.setItem(STORAGE.apiKey, val);
+      setStatus($('#keyStatus'), 'Chiave salvata in locale! Caricamento tendenze…', 'ok');
+      switchView('home');
+      loadTrending(state.currentCat);
+    });
+    $('#removeKeyBtn').addEventListener('click', () => {
+      state.apiKey = '';
+      localStorage.removeItem(STORAGE.apiKey);
+      $('#apiKeyInput').value = '';
+      setStatus($('#keyStatus'), 'Chiave rimossa.', '');
+    });
+
+    // Exit confirm & standby
+    $('#exitBtn').addEventListener('click', () => $('#exitConfirmOverlay').classList.remove('hidden'));
+    $('#cancelExitBtn').addEventListener('click', () => $('#exitConfirmOverlay').classList.add('hidden'));
+    $('#confirmExitBtn').addEventListener('click', () => {
+      state.player?.pauseVideo?.();
+      $('#exitConfirmOverlay').classList.add('hidden');
+      $('#standbyOverlay').classList.remove('hidden');
+    });
+    $('#reopenBtn').addEventListener('click', () => $('#standbyOverlay').classList.add('hidden'));
+
+    // Register Service Worker
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    // Initial load
+    if (state.apiKey) {
+      loadTrending(state.currentCat);
+    } else {
+      switchView('key');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
