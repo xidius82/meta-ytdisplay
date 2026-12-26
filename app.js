@@ -42,14 +42,19 @@
     currentView: 'home',
     currentCat: '0',
     searchQuery: '',
+    lastSearchParams: null,
     nextPageToken: '',
+    trendingReqId: 0,
+    searchReqId: 0,
     ytReady: false,
+    ytLoadTimer: null,
     player: null,
     playerReady: false,
     pendingPlayerOpts: null,
     currentVideo: null,
     speedIndex: 1,
     activeLib: 'saved',
+    activeVoiceRec: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -132,24 +137,53 @@
     if (!state.apiKey) {
       throw new Error('Inserisci prima la tua YouTube Data API v3 key nella scheda Key.');
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Connessione assente. Apri Libreria per i contenuti salvati.');
+    }
     const url = new URL(`${API_BASE}/${endpoint}`);
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
     });
     url.searchParams.set('key', state.apiKey);
 
-    const res = await fetch(url.toString());
-    if (!res.ok) {
-      let detail = `Errore HTTP ${res.status}`;
-      try {
-        const data = await res.json();
-        if (data?.error?.message) detail = data.error.message;
-      } catch {
-        // ignore parse errors
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+
+    try {
+      const res = await fetch(url.toString(), controller ? { signal: controller.signal } : undefined);
+      if (!res.ok) {
+        let detail = `Errore HTTP ${res.status}`;
+        let reason = '';
+        try {
+          const data = await res.json();
+          reason = data?.error?.errors?.[0]?.reason || '';
+          if (data?.error?.message) detail = data.error.message;
+        } catch {
+          // ignore parse errors
+        }
+        if (reason === 'quotaExceeded' || reason === 'rateLimitExceeded' || res.status === 429) {
+          detail = 'Quota giornaliera YouTube API esaurita. Apri Libreria o riprova domani.';
+        } else if (reason === 'keyInvalid' || reason === 'API_KEY_INVALID') {
+          detail = 'API key non valida. Controllala nella scheda Key.';
+        } else if (reason === 'ipRefererBlocked' || reason === 'accessNotConfigured') {
+          detail = 'API key bloccata dalle restrizioni del dominio o API non abilitata.';
+        } else if (reason === 'commentsDisabled') {
+          detail = 'Commenti disabilitati per questo video.';
+        }
+        const err = new Error(detail);
+        err.reason = reason;
+        err.status = res.status;
+        throw err;
       }
-      throw new Error(detail);
+      return res.json();
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Connessione lenta o scaduta. Riprova.');
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    return res.json();
   }
 
   // Card rendering
@@ -281,6 +315,7 @@
 
   // Home / Trending
   async function loadTrending(categoryId = '0') {
+    const reqId = ++state.trendingReqId;
     const status = $('#homeStatus');
     const list = $('#homeList');
     if (!state.apiKey) {
@@ -297,10 +332,12 @@
         maxResults: 20,
         videoCategoryId: categoryId !== '0' ? categoryId : undefined,
       });
+      if (reqId !== state.trendingReqId) return;
       const items = (data.items || []).map(mapVideoItem);
       setStatus(status, '');
       renderItems(list, items);
     } catch (err) {
+      if (reqId !== state.trendingReqId) return;
       setStatus(status, err.message, 'error');
     }
   }
@@ -310,33 +347,42 @@
     const status = $('#searchStatus');
     const list = $('#searchResults');
     const loadMoreBtn = $('#loadMoreBtn');
-    const query = $('#searchInput').value.trim();
-    if (!query) {
-      setStatus(status, 'Scrivi qualcosa da cercare.', 'error');
-      return;
-    }
-    const type = $('#typeFilter').value;
-    const order = $('#orderFilter').value;
-    const duration = $('#durationFilter').value;
-
-    state.searchQuery = query;
-    if (!append) {
+    let params;
+    if (append && state.lastSearchParams) {
+      params = state.lastSearchParams;
+    } else {
+      const query = $('#searchInput').value.trim();
+      if (!query) {
+        setStatus(status, 'Scrivi qualcosa da cercare.', 'error');
+        return;
+      }
+      params = {
+        query,
+        type: $('#typeFilter').value,
+        order: $('#orderFilter').value,
+        duration: $('#durationFilter').value,
+      };
+      state.lastSearchParams = params;
+      state.searchQuery = query;
       state.nextPageToken = '';
       list.innerHTML = '';
     }
+
+    const reqId = ++state.searchReqId;
     setStatus(status, 'Ricerca in corso…');
     loadMoreBtn.classList.add('hidden');
 
     try {
       const data = await ytFetch('search', {
         part: 'snippet',
-        q: query,
-        type,
-        order,
+        q: params.query,
+        type: params.type,
+        order: params.order,
         maxResults: 15,
         pageToken: append ? state.nextPageToken : undefined,
-        videoDuration: type === 'video' && duration !== 'any' ? duration : undefined,
+        videoDuration: params.type === 'video' && params.duration !== 'any' ? params.duration : undefined,
       });
+      if (reqId !== state.searchReqId) return;
       state.nextPageToken = data.nextPageToken || '';
       const items = (data.items || []).map(mapSearchItem);
       setStatus(status, '');
@@ -355,6 +401,7 @@
       }
       if (state.nextPageToken) loadMoreBtn.classList.remove('hidden');
     } catch (err) {
+      if (reqId !== state.searchReqId) return;
       setStatus(status, err.message, 'error');
     }
   }
@@ -369,8 +416,8 @@
   }
 
   function saveChannelLocally(item) {
-    if (!item.channelId && !item.id) return;
-    const id = item.channelId || item.id;
+    const id = item?.channelId || (item?.kind === 'channel' ? item.id : '');
+    if (!id) return;
     const channels = loadList(STORAGE.channels).filter((c) => c.id !== id);
     channels.unshift({
       kind: 'channel',
@@ -415,9 +462,20 @@
   };
 
   function loadOrCreatePlayer(opts) {
+    setStatus($('#playerErrorBanner'), '');
     if (!state.ytReady || !window.YT || !window.YT.Player) {
       state.pendingPlayerOpts = opts;
+      if (state.ytLoadTimer) clearTimeout(state.ytLoadTimer);
+      state.ytLoadTimer = setTimeout(() => {
+        if (!state.ytReady) {
+          setStatus($('#playerErrorBanner'), 'Lettore YouTube non disponibile. Verifica la connessione.', 'error');
+        }
+      }, 8000);
       return;
+    }
+    if (state.ytLoadTimer) {
+      clearTimeout(state.ytLoadTimer);
+      state.ytLoadTimer = null;
     }
     if (state.player) {
       if (!state.playerReady) {
@@ -429,6 +487,7 @@
       } else if (opts.videoId) {
         state.player.loadVideoById(opts.videoId);
       }
+      state.player.setPlaybackRate?.(SPEEDS[state.speedIndex]);
       return;
     }
     const playerVars = {
@@ -436,8 +495,12 @@
       playsinline: 1,
       rel: 0,
       modestbranding: 1,
+      enablejsapi: 1,
       hl: 'it',
     };
+    if (window.location.protocol.startsWith('http')) {
+      playerVars.origin = window.location.origin;
+    }
     const config = {
       width: '100%',
       height: '100%',
@@ -445,21 +508,37 @@
       events: {
         onReady: () => {
           state.playerReady = true;
+          state.player.setPlaybackRate?.(SPEEDS[state.speedIndex]);
+          if (!$('#standbyOverlay').classList.contains('hidden')) {
+            state.player.pauseVideo?.();
+            return;
+          }
           if (state.pendingPlayerOpts) {
             const pending = state.pendingPlayerOpts;
             state.pendingPlayerOpts = null;
             loadOrCreatePlayer(pending);
           }
         },
+        onStateChange: (e) => {
+          const btn = $('#playPauseBtn');
+          if (!btn) return;
+          if (e?.data === 1) {
+            btn.textContent = 'Pausa';
+            btn.setAttribute('aria-label', 'Metti in pausa');
+          } else if (e?.data === 2 || e?.data === 0) {
+            btn.textContent = 'Play';
+            btn.setAttribute('aria-label', 'Avvia riproduzione');
+          }
+        },
         onError: (e) => {
           const code = e?.data;
           const msg =
             code === 101 || code === 150
-              ? 'Video non riproducibile in embed.'
+              ? 'Video non riproducibile in embed. Prova un altro video dai Correlati.'
               : code === 100
                 ? 'Video non trovato o rimosso.'
                 : 'Errore riproduzione video.';
-          $('#playerStats').textContent = msg;
+          setStatus($('#playerErrorBanner'), msg, 'error');
         },
       },
     };
@@ -623,7 +702,14 @@
       setStatus($('#searchStatus'), 'Riconoscimento vocale non supportato su questo browser.', 'error');
       return;
     }
+    if (state.activeVoiceRec) {
+      try { state.activeVoiceRec.stop(); } catch { /* ignore */ }
+      state.activeVoiceRec = null;
+      setStatus($('#searchStatus'), '');
+      return;
+    }
     const rec = new SR();
+    state.activeVoiceRec = rec;
     rec.lang = 'it-IT';
     rec.interimResults = false;
     setStatus($('#searchStatus'), 'In ascolto… parla ora.');
@@ -635,8 +721,27 @@
         runSearch(false);
       }
     };
-    rec.onerror = () => setStatus($('#searchStatus'), 'Errore microfono o nessun audio rilevato.', 'error');
-    rec.start();
+    rec.onerror = (e) => {
+      const msg =
+        e?.error === 'no-speech'
+          ? 'Nessun audio rilevato. Riprova.'
+          : e?.error === 'not-allowed' || e?.error === 'service-not-allowed'
+            ? 'Permesso microfono negato.'
+            : 'Errore microfono o ricerca vocale.';
+      setStatus($('#searchStatus'), msg, 'error');
+    };
+    rec.onend = () => {
+      if (state.activeVoiceRec === rec) state.activeVoiceRec = null;
+      if ($('#searchStatus').textContent === 'In ascolto… parla ora.') {
+        setStatus($('#searchStatus'), '');
+      }
+    };
+    try {
+      rec.start();
+    } catch {
+      state.activeVoiceRec = null;
+      setStatus($('#searchStatus'), 'Impossibile avviare il microfono.', 'error');
+    }
   }
 
   // Wire UI events
@@ -796,6 +901,33 @@
       $('#exitBtn').focus();
     });
 
+    // Hide voice search button if SpeechRecognition is unavailable
+    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+      $('#voiceSearchBtn').classList.add('hidden');
+    }
+
+    // Online / offline banner
+    const updateOnlineBanner = () => {
+      $('#offlineBanner').classList.toggle('hidden', navigator.onLine !== false);
+    };
+    window.addEventListener('online', updateOnlineBanner);
+    window.addEventListener('offline', updateOnlineBanner);
+    updateOnlineBanner();
+
+    // Standby overlay focus trap
+    const standbyOverlay = $('#standbyOverlay');
+    const reopenBtn = $('#reopenBtn');
+    standbyOverlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        reopenBtn.focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        standbyOverlay.classList.add('hidden');
+        $('#exitBtn').focus();
+      }
+    });
+
     // Register Service Worker
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -806,6 +938,7 @@
       loadTrending(state.currentCat);
     } else {
       switchView('key');
+      $('#apiKeyInput').focus();
     }
   }
 

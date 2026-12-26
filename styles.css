@@ -2,9 +2,9 @@
   --bg: #000000;
   --surface: #0e0e0e;
   --surface-2: #181818;
-  --border: #2c2c2c;
+  --border: #5a5a5a;
   --text: #ffffff;
-  --muted: #b3b3b3;
+  --muted: #d8d8d8;
   --accent: #ff2b4a;
   --focus: #ffe600;
   --danger: #d93025;
@@ -42,6 +42,7 @@ a:focus-visible {
 .app {
   display: flex;
   flex-direction: column;
+  height: 100vh;
   height: 100dvh;
   max-width: 600px;
   margin: 0 auto;
@@ -84,7 +85,8 @@ a:focus-visible {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 10px 12px;
+  padding: 10px 12px 14px;
+  scroll-padding: 12px;
 }
 
 .view {
@@ -100,19 +102,21 @@ a:focus-visible {
 /* Chips */
 .chips {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding: 6px 6px 8px;
+  scroll-padding: 8px;
 }
 
 .chip {
   flex-shrink: 0;
-  padding: 8px 12px;
+  min-height: 48px;
+  padding: 10px 14px;
   border-radius: 999px;
   border: 2px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -178,13 +182,14 @@ select {
 .btn,
 .icon-btn,
 .btn-mini {
+  min-height: 48px;
   border: 2px solid var(--border);
   border-radius: 10px;
   background: var(--surface-2);
   color: var(--text);
   font-size: 15px;
   font-weight: 700;
-  padding: 9px 12px;
+  padding: 10px 12px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -207,8 +212,9 @@ select {
 }
 
 .btn-mini {
-  padding: 6px 10px;
-  font-size: 13px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
 }
 
 .btn-exit {
@@ -349,8 +355,9 @@ select {
 }
 
 .ctrl-btn {
+  min-height: 52px;
   padding: 8px 4px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .player-meta {
@@ -397,12 +404,13 @@ select {
 }
 
 .subtab {
+  min-height: 48px;
   padding: 8px;
   border: 2px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -498,12 +506,13 @@ select {
 }
 
 .tab {
+  min-height: 52px;
   padding: 10px 4px;
   border: 2px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   cursor: pointer;
 }
@@ -518,7 +527,7 @@ select {
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.92);
+  background: #000000;
   display: flex;
   align-items: center;
   justify-content: center;

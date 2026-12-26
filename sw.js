@@ -31,14 +31,19 @@ self.addEventListener('fetch', (event) => {
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
         }
         return res;
       })
-      .catch(() =>
-        caches.match(event.request).then(
+      .catch(() => {
+        if (event.request.mode === 'navigate') {
+          return caches.match('./index.html').then(
+            (cached) => cached || new Response('Offline', { status: 503, statusText: 'Offline' })
+          );
+        }
+        return caches.match(event.request).then(
           (cached) => cached || new Response('Offline', { status: 503, statusText: 'Offline' })
-        )
-      )
+        );
+      })
   );
 });

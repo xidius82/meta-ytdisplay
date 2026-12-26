@@ -25,6 +25,7 @@
     </header>
 
     <main class="views">
+      <div id="offlineBanner" class="status-line error hidden" role="status" aria-live="polite">Sei offline — la Libreria locale resta disponibile.</div>
       <!-- VISTA 1: HOME / TENDENZE -->
       <section id="view-home" class="view active" aria-label="Home e tendenze">
         <div class="chips" role="group" aria-label="Categorie">
@@ -83,6 +84,8 @@
         <div class="player-wrap">
           <div id="ytPlayerMount" class="player-frame" aria-label="Video YouTube"></div>
         </div>
+
+        <div id="playerErrorBanner" class="status-line error hidden" role="alert" aria-live="polite"></div>
 
         <div class="player-controls" role="group" aria-label="Controlli riproduzione">
           <button id="back10Btn" class="btn secondary ctrl-btn" type="button" aria-label="Indietro 10 secondi">−10s</button>
