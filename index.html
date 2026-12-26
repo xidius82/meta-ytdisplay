@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; connect-src 'self' https://www.googleapis.com; media-src 'self' https://www.youtube.com; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' data: https://i.ytimg.com https://*.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; connect-src 'self' https://www.googleapis.com; media-src 'self' https://www.youtube.com; base-uri 'self'; form-action 'self'">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
@@ -28,12 +28,12 @@
       <!-- VISTA 1: HOME / TENDENZE -->
       <section id="view-home" class="view active" aria-label="Home e tendenze">
         <div class="chips" role="group" aria-label="Categorie">
-          <button class="chip active" type="button" data-cat="0">Tendenze</button>
-          <button class="chip" type="button" data-cat="10">Musica</button>
-          <button class="chip" type="button" data-cat="20">Gaming</button>
-          <button class="chip" type="button" data-cat="28">Tech</button>
-          <button class="chip" type="button" data-cat="25">News</button>
-          <button class="chip" type="button" data-cat="17">Sport</button>
+          <button class="chip active" type="button" data-cat="0" aria-pressed="true">Tendenze</button>
+          <button class="chip" type="button" data-cat="10" aria-pressed="false">Musica</button>
+          <button class="chip" type="button" data-cat="20" aria-pressed="false">Gaming</button>
+          <button class="chip" type="button" data-cat="28" aria-pressed="false">Tech</button>
+          <button class="chip" type="button" data-cat="25" aria-pressed="false">News</button>
+          <button class="chip" type="button" data-cat="17" aria-pressed="false">Sport</button>
         </div>
         <div id="homeStatus" class="status-line hidden" role="status" aria-live="polite"></div>
         <div id="homeList" class="video-list" role="list" aria-label="Video di tendenza"></div>
@@ -88,7 +88,7 @@
           <button id="back10Btn" class="btn secondary ctrl-btn" type="button" aria-label="Indietro 10 secondi">−10s</button>
           <button id="playPauseBtn" class="btn primary ctrl-btn" type="button" aria-label="Play o Pausa">Play/Pausa</button>
           <button id="fwd10Btn" class="btn secondary ctrl-btn" type="button" aria-label="Avanti 10 secondi">+10s</button>
-          <button id="speedBtn" class="btn secondary ctrl-btn" type="button" aria-label="Velocità di riproduzione">1× </button>
+          <button id="speedBtn" class="btn secondary ctrl-btn" type="button" aria-label="Velocità di riproduzione">1×</button>
           <button id="saveLaterBtn" class="btn secondary ctrl-btn" type="button" aria-label="Salva in Guarda più tardi">☆ Salva</button>
         </div>
 
@@ -101,26 +101,26 @@
         </div>
 
         <div class="subtabs" role="tablist" aria-label="Dettagli video">
-          <button class="subtab active" type="button" role="tab" data-subtab="related">Correlati</button>
-          <button class="subtab" type="button" role="tab" data-subtab="comments">Commenti</button>
-          <button class="subtab" type="button" role="tab" data-subtab="desc">Info</button>
+          <button class="subtab active" type="button" role="tab" data-subtab="related" aria-selected="true">Correlati</button>
+          <button class="subtab" type="button" role="tab" data-subtab="comments" aria-selected="false">Commenti</button>
+          <button class="subtab" type="button" role="tab" data-subtab="desc" aria-selected="false">Info</button>
         </div>
 
-        <div id="playerRelated" class="subpanel active video-list" role="list"></div>
-        <div id="playerComments" class="subpanel comment-list" role="list"></div>
-        <div id="playerDesc" class="subpanel desc-box"></div>
+        <div id="playerRelated" class="subpanel active video-list" role="tabpanel"></div>
+        <div id="playerComments" class="subpanel comment-list" role="tabpanel"></div>
+        <div id="playerDesc" class="subpanel desc-box" role="tabpanel"></div>
       </section>
 
       <!-- VISTA 4: LIBRERIA LOCALE -->
       <section id="view-library" class="view" aria-label="Libreria locale">
         <div class="subtabs" role="tablist" aria-label="Sezioni libreria">
-          <button class="subtab active" type="button" role="tab" data-lib="saved">Salvati</button>
-          <button class="subtab" type="button" role="tab" data-lib="history">Cronologia</button>
-          <button class="subtab" type="button" role="tab" data-lib="channels">Canali</button>
+          <button class="subtab active" type="button" role="tab" data-lib="saved" aria-selected="true">Salvati</button>
+          <button class="subtab" type="button" role="tab" data-lib="history" aria-selected="false">Cronologia</button>
+          <button class="subtab" type="button" role="tab" data-lib="channels" aria-selected="false">Canali</button>
         </div>
-        <div id="libSaved" class="subpanel active video-list" role="list"></div>
-        <div id="libHistory" class="subpanel video-list" role="list"></div>
-        <div id="libChannels" class="subpanel video-list" role="list"></div>
+        <div id="libSaved" class="subpanel active video-list" role="tabpanel"></div>
+        <div id="libHistory" class="subpanel video-list" role="tabpanel"></div>
+        <div id="libChannels" class="subpanel video-list" role="tabpanel"></div>
         <div class="lib-footer">
           <button id="clearLibBtn" class="btn danger btn-mini" type="button">Svuota sezione</button>
         </div>
@@ -155,7 +155,7 @@
     </main>
 
     <nav class="tabbar" aria-label="Navigazione principale">
-      <button class="tab active" type="button" data-view="home">Home</button>
+      <button class="tab active" type="button" data-view="home" aria-current="page">Home</button>
       <button class="tab" type="button" data-view="search">Cerca</button>
       <button class="tab" type="button" data-view="player">Player</button>
       <button class="tab" type="button" data-view="library">Libreria</button>

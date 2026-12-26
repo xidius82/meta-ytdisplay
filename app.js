@@ -11,14 +11,42 @@
   const API_BASE = 'https://www.googleapis.com/youtube/v3';
   const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
+  // Safe storage helpers
+  function getStorage(key, fallback = '') {
+    try {
+      const val = localStorage.getItem(key);
+      return val === null ? fallback : val;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function setStorage(key, val) {
+    try {
+      localStorage.setItem(key, val);
+    } catch {
+      // ignore quota or restricted WebView errors
+    }
+  }
+
+  function removeStorage(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // ignore restricted WebView errors
+    }
+  }
+
   const state = {
-    apiKey: localStorage.getItem(STORAGE.apiKey) || '',
+    apiKey: getStorage(STORAGE.apiKey, ''),
     currentView: 'home',
     currentCat: '0',
     searchQuery: '',
     nextPageToken: '',
     ytReady: false,
     player: null,
+    playerReady: false,
+    pendingPlayerOpts: null,
     currentVideo: null,
     speedIndex: 1,
     activeLib: 'saved',
@@ -87,7 +115,12 @@
   function switchView(name) {
     state.currentView = name;
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
-    $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === name));
+    $$('.tab').forEach((t) => {
+      const active = t.dataset.view === name;
+      t.classList.toggle('active', active);
+      if (active) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    });
     if (name === 'library') renderLibrary();
     if (name === 'home' && !$('#homeList').children.length && state.apiKey) {
       loadTrending(state.currentCat);
@@ -130,6 +163,10 @@
     img.className = item.kind === 'channel' ? 'card-thumb round' : 'card-thumb';
     img.loading = 'lazy';
     img.alt = '';
+    img.onerror = () => {
+      img.onerror = null;
+      img.src = './icon.svg';
+    };
     img.src = item.thumb || './icon.svg';
 
     const body = document.createElement('div');
@@ -354,6 +391,7 @@
     $('#playerTitle').textContent = item.title;
     $('#playerChannelBtn').textContent = item.channelTitle || 'Playlist';
     $('#playerStats').textContent = 'Playlist';
+    updateSaveButton();
     loadOrCreatePlayer({ listType: 'playlist', list: item.id });
     $('#playerRelated').innerHTML = '';
     $('#playerComments').innerHTML = '<div class="status-line">Apri un singolo video per vedere i commenti.</div>';
@@ -363,7 +401,11 @@
   // YouTube IFrame Player API
   window.onYouTubeIframeAPIReady = () => {
     state.ytReady = true;
-    if (state.currentVideo) {
+    if (state.pendingPlayerOpts) {
+      const opts = state.pendingPlayerOpts;
+      state.pendingPlayerOpts = null;
+      loadOrCreatePlayer(opts);
+    } else if (state.currentVideo) {
       if (state.currentVideo.kind === 'playlist') {
         loadOrCreatePlayer({ listType: 'playlist', list: state.currentVideo.id });
       } else {
@@ -373,8 +415,15 @@
   };
 
   function loadOrCreatePlayer(opts) {
-    if (!state.ytReady || !window.YT || !window.YT.Player) return;
+    if (!state.ytReady || !window.YT || !window.YT.Player) {
+      state.pendingPlayerOpts = opts;
+      return;
+    }
     if (state.player) {
+      if (!state.playerReady) {
+        state.pendingPlayerOpts = opts;
+        return;
+      }
       if (opts.list) {
         state.player.loadPlaylist({ listType: 'playlist', list: opts.list });
       } else if (opts.videoId) {
@@ -393,6 +442,26 @@
       width: '100%',
       height: '100%',
       playerVars,
+      events: {
+        onReady: () => {
+          state.playerReady = true;
+          if (state.pendingPlayerOpts) {
+            const pending = state.pendingPlayerOpts;
+            state.pendingPlayerOpts = null;
+            loadOrCreatePlayer(pending);
+          }
+        },
+        onError: (e) => {
+          const code = e?.data;
+          const msg =
+            code === 101 || code === 150
+              ? 'Video non riproducibile in embed.'
+              : code === 100
+                ? 'Video non trovato o rimosso.'
+                : 'Errore riproduzione video.';
+          $('#playerStats').textContent = msg;
+        },
+      },
     };
     if (opts.list) {
       config.playerVars.listType = 'playlist';
@@ -400,6 +469,7 @@
     } else if (opts.videoId) {
       config.videoId = opts.videoId;
     }
+    state.playerReady = false;
     state.player = new window.YT.Player('ytPlayerMount', config);
   }
 
@@ -420,11 +490,13 @@
   }
 
   async function loadVideoDetails(videoId) {
+    const requestedId = videoId;
     try {
       const data = await ytFetch('videos', {
         part: 'snippet,statistics',
-        id: videoId,
+        id: requestedId,
       });
+      if (state.currentVideo?.id !== requestedId) return;
       const v = data.items?.[0];
       if (!v) return;
       const mapped = mapVideoItem(v);
@@ -442,6 +514,7 @@
   }
 
   async function loadRelated(title, currentId) {
+    const requestedId = currentId;
     const el = $('#playerRelated');
     el.innerHTML = '<div class="status-line">Caricamento correlati…</div>';
     try {
@@ -451,25 +524,33 @@
         type: 'video',
         maxResults: 10,
       });
+      if (state.currentVideo?.id !== requestedId) return;
       const items = (data.items || [])
         .map(mapSearchItem)
-        .filter((it) => it.id && it.id !== currentId);
+        .filter((it) => it.id && it.id !== requestedId);
       renderItems(el, items);
     } catch (err) {
-      el.innerHTML = `<div class="status-line error">${err.message}</div>`;
+      if (state.currentVideo?.id !== requestedId) return;
+      el.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'status-line error';
+      div.textContent = err.message;
+      el.appendChild(div);
     }
   }
 
   async function loadComments(videoId) {
+    const requestedId = videoId;
     const el = $('#playerComments');
     el.innerHTML = '<div class="status-line">Caricamento commenti…</div>';
     try {
       const data = await ytFetch('commentThreads', {
         part: 'snippet',
-        videoId,
+        videoId: requestedId,
         maxResults: 15,
         order: 'relevance',
       });
+      if (state.currentVideo?.id !== requestedId) return;
       el.innerHTML = '';
       const items = data.items || [];
       if (!items.length) {
@@ -492,6 +573,7 @@
         el.appendChild(card);
       });
     } catch {
+      if (state.currentVideo?.id !== requestedId) return;
       el.innerHTML = '<div class="status-line">Commenti disabilitati o non disponibili.</div>';
     }
   }
@@ -567,8 +649,11 @@
     // Home category chips
     $$('.chip').forEach((chip) => {
       chip.addEventListener('click', () => {
-        $$('.chip').forEach((c) => c.classList.remove('active'));
-        chip.classList.add('active');
+        $$('.chip').forEach((c) => {
+          const active = c === chip;
+          c.classList.toggle('active', active);
+          c.setAttribute('aria-pressed', String(active));
+        });
         state.currentCat = chip.dataset.cat;
         loadTrending(state.currentCat);
       });
@@ -592,24 +677,24 @@
 
     // Player controls
     $('#playPauseBtn').addEventListener('click', () => {
-      if (!state.player) return;
+      if (!state.player || !state.playerReady) return;
       const st = state.player.getPlayerState?.();
       if (st === 1) state.player.pauseVideo();
       else state.player.playVideo();
     });
     $('#back10Btn').addEventListener('click', () => {
-      if (!state.player?.getCurrentTime) return;
+      if (!state.playerReady || !state.player?.getCurrentTime) return;
       state.player.seekTo(Math.max(0, state.player.getCurrentTime() - 10), true);
     });
     $('#fwd10Btn').addEventListener('click', () => {
-      if (!state.player?.getCurrentTime) return;
+      if (!state.playerReady || !state.player?.getCurrentTime) return;
       state.player.seekTo(state.player.getCurrentTime() + 10, true);
     });
     $('#speedBtn').addEventListener('click', () => {
       state.speedIndex = (state.speedIndex + 1) % SPEEDS.length;
       const sp = SPEEDS[state.speedIndex];
       $('#speedBtn').textContent = `${sp}×`;
-      state.player?.setPlaybackRate?.(sp);
+      if (state.playerReady) state.player?.setPlaybackRate?.(sp);
     });
     $('#saveLaterBtn').addEventListener('click', () => toggleSaved(state.currentVideo));
     $('#playerChannelBtn').addEventListener('click', () => {
@@ -619,8 +704,11 @@
     // Player subtabs
     $$('#view-player .subtab').forEach((btn) => {
       btn.addEventListener('click', () => {
-        $$('#view-player .subtab').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        $$('#view-player .subtab').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
         const target = btn.dataset.subtab;
         $('#playerRelated').classList.toggle('active', target === 'related');
         $('#playerComments').classList.toggle('active', target === 'comments');
@@ -631,8 +719,11 @@
     // Library subtabs
     $$('#view-library .subtab').forEach((btn) => {
       btn.addEventListener('click', () => {
-        $$('#view-library .subtab').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        $$('#view-library .subtab').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
         state.activeLib = btn.dataset.lib;
         $('#libSaved').classList.toggle('active', state.activeLib === 'saved');
         $('#libHistory').classList.toggle('active', state.activeLib === 'history');
@@ -655,27 +746,55 @@
         return;
       }
       state.apiKey = val;
-      localStorage.setItem(STORAGE.apiKey, val);
+      setStorage(STORAGE.apiKey, val);
       setStatus($('#keyStatus'), 'Chiave salvata in locale! Caricamento tendenze…', 'ok');
       switchView('home');
       loadTrending(state.currentCat);
     });
     $('#removeKeyBtn').addEventListener('click', () => {
       state.apiKey = '';
-      localStorage.removeItem(STORAGE.apiKey);
+      removeStorage(STORAGE.apiKey);
       $('#apiKeyInput').value = '';
       setStatus($('#keyStatus'), 'Chiave rimossa.', '');
     });
 
-    // Exit confirm & standby
-    $('#exitBtn').addEventListener('click', () => $('#exitConfirmOverlay').classList.remove('hidden'));
-    $('#cancelExitBtn').addEventListener('click', () => $('#exitConfirmOverlay').classList.add('hidden'));
-    $('#confirmExitBtn').addEventListener('click', () => {
-      state.player?.pauseVideo?.();
-      $('#exitConfirmOverlay').classList.add('hidden');
-      $('#standbyOverlay').classList.remove('hidden');
+    // Exit confirm & standby (with focus trap & Escape support)
+    const exitOverlay = $('#exitConfirmOverlay');
+    const cancelExitBtn = $('#cancelExitBtn');
+    const confirmExitBtn = $('#confirmExitBtn');
+    const closeExitOverlay = () => {
+      exitOverlay.classList.add('hidden');
+      $('#exitBtn').focus();
+    };
+    $('#exitBtn').addEventListener('click', () => {
+      exitOverlay.classList.remove('hidden');
+      cancelExitBtn.focus();
     });
-    $('#reopenBtn').addEventListener('click', () => $('#standbyOverlay').classList.add('hidden'));
+    cancelExitBtn.addEventListener('click', closeExitOverlay);
+    confirmExitBtn.addEventListener('click', () => {
+      if (state.playerReady) state.player?.pauseVideo?.();
+      exitOverlay.classList.add('hidden');
+      $('#standbyOverlay').classList.remove('hidden');
+      $('#reopenBtn').focus();
+    });
+    exitOverlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeExitOverlay();
+      } else if (e.key === 'Tab') {
+        if (e.shiftKey && document.activeElement === cancelExitBtn) {
+          e.preventDefault();
+          confirmExitBtn.focus();
+        } else if (!e.shiftKey && document.activeElement === confirmExitBtn) {
+          e.preventDefault();
+          cancelExitBtn.focus();
+        }
+      }
+    });
+    $('#reopenBtn').addEventListener('click', () => {
+      $('#standbyOverlay').classList.add('hidden');
+      $('#exitBtn').focus();
+    });
 
     // Register Service Worker
     if ('serviceWorker' in navigator) {
