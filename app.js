@@ -501,13 +501,28 @@
         q: params.query,
         type: params.type,
         order: params.order,
-        maxResults: 15,
+        regionCode: 'IT',
+        relevanceLanguage: 'it',
+        maxResults: params.type === 'video' ? 30 : 15,
         pageToken: append ? state.nextPageToken : undefined,
         videoDuration: params.type === 'video' && params.duration !== 'any' ? params.duration : undefined,
       });
       if (reqId !== state.searchReqId) return;
       state.nextPageToken = data.nextPageToken || '';
-      const items = (data.items || []).map(mapSearchItem);
+      let items = (data.items || []).map(mapSearchItem);
+      if (params.type === 'video') {
+        const ids = items.map((it) => it.id).filter(Boolean);
+        if (ids.length) {
+          const detailsData = await ytFetch('videos', {
+            part: 'snippet,contentDetails,statistics',
+            id: ids.join(','),
+          });
+          if (reqId !== state.searchReqId) return;
+          items = (detailsData.items || [])
+            .filter((v) => isItalianVideo(v.snippet))
+            .map(mapVideoItem);
+        }
+      }
       if (params.order === 'date') {
         items.sort((a, b) => Date.parse(b.publishedAt || '') - Date.parse(a.publishedAt || ''));
       }
