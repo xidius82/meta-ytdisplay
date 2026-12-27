@@ -94,9 +94,19 @@
     return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
   }
 
+  const CATEGORY_QUERIES = {
+    '0': 'italia',
+    '10': 'musica italiana',
+    '20': 'gaming ita',
+    '28': 'tech recensione ita',
+    '25': 'news italia oggi',
+    '17': 'sport italia',
+  };
+
   function isItalianVideo(sn) {
     const lang = (sn?.defaultAudioLanguage || sn?.defaultLanguage || '').toLowerCase();
-    return lang.startsWith('it');
+    // Accept Italian explicitly or unset language (many Italian creators leave it empty), reject other languages
+    return !lang || lang.startsWith('it');
   }
 
   function isShortVideo(sn, cd) {
@@ -373,6 +383,7 @@
       const publishedAfter = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
       const searchData = await ytFetch('search', {
         part: 'snippet',
+        q: CATEGORY_QUERIES[categoryId] || 'italia',
         type: 'video',
         videoCategoryId: categoryId !== '0' ? categoryId : undefined,
         regionCode: 'IT',
