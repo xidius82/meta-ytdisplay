@@ -1,4 +1,4 @@
-const CACHE = 'ytdisplay-v12';
+const CACHE = 'ytdisplay-v13';
 const ASSETS = [
   './',
   './index.html',

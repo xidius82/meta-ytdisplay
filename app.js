@@ -149,8 +149,17 @@
     if (kind) el.classList.add(kind);
   }
 
-  // Navigation
-  function switchView(name) {
+  const VALID_VIEWS = ['home', 'search', 'player', 'library', 'key'];
+
+  function viewFromHash() {
+    const h = (window.location.hash || '').replace(/^#/, '');
+    return VALID_VIEWS.includes(h) ? h : null;
+  }
+
+  // Navigation (uses standard browser history + popstate)
+  function switchView(name, { pushHistory = true } = {}) {
+    if (!VALID_VIEWS.includes(name)) return;
+    const changed = state.currentView !== name;
     state.currentView = name;
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
     $$('.tab').forEach((t) => {
@@ -159,6 +168,13 @@
       if (active) t.setAttribute('aria-current', 'page');
       else t.removeAttribute('aria-current');
     });
+    if (pushHistory && (changed || viewFromHash() !== name)) {
+      try {
+        window.history.pushState({ view: name }, '', `#${name}`);
+      } catch {
+        // ignore history errors in restricted frames
+      }
+    }
     if (name === 'library') renderLibrary();
     if (name === 'home' && !$('#homeList').children.length && state.apiKey) {
       loadTrending(state.currentCat);
@@ -1040,11 +1056,24 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    // Handle browser Back / Forward navigation
+    window.addEventListener('popstate', (e) => {
+      const next = e.state?.view || viewFromHash() || (state.apiKey ? 'home' : 'key');
+      switchView(next, { pushHistory: false });
+    });
+
     // Initial load
+    const initialView = viewFromHash() || (state.apiKey ? 'home' : 'key');
+    try {
+      window.history.replaceState({ view: initialView }, '', `#${initialView}`);
+    } catch {
+      // ignore history errors
+    }
     if (state.apiKey) {
-      loadTrending(state.currentCat);
+      switchView(initialView, { pushHistory: false });
+      if (initialView === 'home') loadTrending(state.currentCat);
     } else {
-      switchView('key');
+      switchView('key', { pushHistory: false });
       $('#apiKeyInput').focus();
     }
   }
