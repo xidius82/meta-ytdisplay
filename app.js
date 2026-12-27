@@ -87,6 +87,25 @@
     return String(num);
   }
 
+  function parseDurationSeconds(iso) {
+    if (!iso) return 0;
+    const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+    if (!m) return 0;
+    return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+  }
+
+  function isItalianVideo(sn) {
+    const lang = (sn?.defaultAudioLanguage || sn?.defaultLanguage || '').toLowerCase();
+    return lang.startsWith('it');
+  }
+
+  function isShortVideo(sn, cd) {
+    const sec = parseDurationSeconds(cd?.duration);
+    if (sec > 0 && sec <= 120) return true;
+    if (/#shorts?\b/i.test(sn?.title || '')) return true;
+    return false;
+  }
+
   function formatDuration(iso) {
     if (!iso) return '';
     const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
@@ -360,7 +379,7 @@
         relevanceLanguage: 'it',
         publishedAfter,
         order: 'viewCount',
-        maxResults: 20,
+        maxResults: 50,
       });
       if (reqId !== state.trendingReqId) return;
       const ids = (searchData.items || [])
@@ -373,8 +392,10 @@
         });
         if (reqId !== state.trendingReqId) return;
         items = (detailsData.items || [])
+          .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
           .map(mapVideoItem)
-          .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
+          .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
+          .slice(0, 20);
       }
       setStatus(status, '');
       renderItems(list, items);
