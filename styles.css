@@ -134,8 +134,9 @@ a:focus-visible {
   gap: 8px;
 }
 
-.home-window-select {
+.home-toolbar select.home-window-select {
   width: auto;
+  flex: 0 0 auto;
   min-height: 44px;
   padding: 6px 10px;
   font-size: 14px;
