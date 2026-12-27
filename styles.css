@@ -127,6 +127,20 @@ a:focus-visible {
   border-color: var(--text);
 }
 
+.home-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-window-select {
+  width: auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
 /* Forms & Inputs */
 .search-card,
 .key-card {

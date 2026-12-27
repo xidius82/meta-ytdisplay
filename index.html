@@ -36,6 +36,14 @@
           <button class="chip" type="button" data-cat="25" aria-pressed="false">News</button>
           <button class="chip" type="button" data-cat="17" aria-pressed="false">Sport</button>
         </div>
+        <div class="home-toolbar" role="group" aria-label="Periodo e aggiornamento">
+          <select id="catWindowSelect" class="home-window-select" aria-label="Periodo caricamento categorie">
+            <option value="24">Ultime 24h</option>
+            <option value="48" selected>Ultime 48h</option>
+            <option value="168">Ultimi 7g</option>
+          </select>
+          <button id="refreshHomeBtn" class="btn secondary btn-mini" type="button" aria-label="Aggiorna elenco video">↻ Aggiorna</button>
+        </div>
         <div id="homeStatus" class="status-line hidden" role="status" aria-live="polite"></div>
         <div id="homeList" class="video-list" role="list" aria-label="Video di tendenza"></div>
       </section>

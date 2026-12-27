@@ -41,6 +41,7 @@
     apiKey: getStorage(STORAGE.apiKey, ''),
     currentView: 'home',
     currentCat: '0',
+    catWindowHours: 48,
     searchQuery: '',
     lastSearchParams: null,
     nextPageToken: '',
@@ -358,7 +359,8 @@
         if (reqId !== state.trendingReqId) return;
         items = (data.items || []).map(mapVideoItem);
       } else {
-        const publishedAfter = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const hours = Number(state.catWindowHours) || 48;
+        const publishedAfter = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
         const searchData = await ytFetch('search', {
           part: 'snippet',
           type: 'video',
@@ -803,7 +805,7 @@
       tab.addEventListener('click', () => switchView(tab.dataset.view));
     });
 
-    // Home category chips
+    // Home category chips & toolbar
     $$('.chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         $$('.chip').forEach((c) => {
@@ -814,6 +816,13 @@
         state.currentCat = chip.dataset.cat;
         loadTrending(state.currentCat);
       });
+    });
+    $('#catWindowSelect').addEventListener('change', (e) => {
+      state.catWindowHours = Number(e.target.value) || 48;
+      if (state.currentCat !== '0') loadTrending(state.currentCat);
+    });
+    $('#refreshHomeBtn').addEventListener('click', () => {
+      loadTrending(state.currentCat);
     });
 
     // Search
