@@ -97,6 +97,24 @@
     return `${min}:${String(sec).padStart(2, '0')}`;
   }
 
+  function formatRelativeDate(iso) {
+    if (!iso) return '';
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts)) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m fa`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h fa`;
+    const days = Math.floor(diffSec / 86400);
+    if (days < 7) return `${days}g fa`;
+    if (days < 30) return `${Math.floor(days / 7)} sett fa`;
+    if (days < 365) {
+      const months = Math.floor(days / 30);
+      return months === 1 ? '1 mese fa' : `${months} mesi fa`;
+    }
+    const years = Math.floor(days / 365);
+    return years === 1 ? '1 anno fa' : `${years} anni fa`;
+  }
+
   function decodeHtml(str) {
     const el = document.createElement('textarea');
     el.innerHTML = str || '';
@@ -258,6 +276,7 @@
     const cd = v.contentDetails || {};
     const dur = formatDuration(cd.duration);
     const views = st.viewCount ? `${formatNumber(st.viewCount)} visual.` : '';
+    const when = formatRelativeDate(sn.publishedAt);
     return {
       kind: 'video',
       id: typeof v.id === 'string' ? v.id : v.id?.videoId,
@@ -267,9 +286,10 @@
       description: sn.description || '',
       thumb: sn.thumbnails?.medium?.url || sn.thumbnails?.high?.url || sn.thumbnails?.default?.url || '',
       badge: dur,
-      meta: [decodeHtml(sn.channelTitle), views].filter(Boolean).join(' • '),
+      meta: [decodeHtml(sn.channelTitle), views, when].filter(Boolean).join(' • '),
       views: st.viewCount || '',
       likes: st.likeCount || '',
+      publishedAt: sn.publishedAt || '',
     };
   }
 
@@ -300,6 +320,7 @@
         meta: decodeHtml(sn.channelTitle),
       };
     }
+    const when = formatRelativeDate(sn.publishedAt);
     return {
       kind: 'video',
       id: idObj.videoId,
@@ -309,7 +330,8 @@
       description: sn.description || '',
       thumb: sn.thumbnails?.medium?.url || sn.thumbnails?.high?.url || sn.thumbnails?.default?.url || '',
       badge: '',
-      meta: decodeHtml(sn.channelTitle),
+      meta: [decodeHtml(sn.channelTitle), when].filter(Boolean).join(' • '),
+      publishedAt: sn.publishedAt || '',
     };
   }
 
@@ -613,6 +635,8 @@
       const stats = [];
       if (mapped.views) stats.push(`${formatNumber(mapped.views)} visual.`);
       if (mapped.likes) stats.push(`👍 ${formatNumber(mapped.likes)}`);
+      const when = formatRelativeDate(mapped.publishedAt);
+      if (when) stats.push(when);
       $('#playerStats').textContent = stats.join(' • ');
       $('#playerDesc').textContent = mapped.description || 'Nessuna descrizione disponibile.';
     } catch {
