@@ -350,7 +350,12 @@
     };
   }
 
-  // Home / Trending (uses YouTube's official chart=mostPopular per category, zero keywords, 1 quota unit)
+  function isItalianVideo(sn) {
+    const lang = (sn?.defaultAudioLanguage || sn?.defaultLanguage || '').toLowerCase();
+    return !lang || lang.startsWith('it');
+  }
+
+  // Home / Trending (official chart=mostPopular for standard categories; Italian AI search for 'ai')
   async function loadTrending(categoryId = '0') {
     const reqId = ++state.trendingReqId;
     const status = $('#homeStatus');
@@ -363,25 +368,56 @@
     const hours = Number(state.catWindowHours) || 48;
     const label = hours === 24 ? '24h' : hours === 48 ? '48h' : '7g';
     const cutoffMs = Date.now() - hours * 60 * 60 * 1000;
-    setStatus(status, `Caricamento più visti (${label})…`);
+    setStatus(status, categoryId === 'ai' ? `Caricamento AI (${label})…` : `Caricamento più visti (${label})…`);
     try {
-      const data = await ytFetch('videos', {
-        part: 'snippet,contentDetails,statistics',
-        chart: 'mostPopular',
-        regionCode: 'IT',
-        maxResults: 50,
-        videoCategoryId: categoryId !== '0' ? categoryId : undefined,
-      });
-      if (reqId !== state.trendingReqId) return;
-      const items = (data.items || [])
-        .filter((v) => {
-          if (isShortVideo(v.snippet, v.contentDetails)) return false;
-          const pub = Date.parse(v.snippet?.publishedAt || '');
-          return Number.isFinite(pub) && pub >= cutoffMs;
-        })
-        .map(mapVideoItem)
-        .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
-        .slice(0, 20);
+      let items = [];
+      if (categoryId === 'ai') {
+        const publishedAfter = new Date(cutoffMs).toISOString();
+        const searchData = await ytFetch('search', {
+          part: 'snippet',
+          q: 'intelligenza artificiale|chatgpt|claude|gemini|modelli ai',
+          type: 'video',
+          regionCode: 'IT',
+          relevanceLanguage: 'it',
+          publishedAfter,
+          order: 'viewCount',
+          maxResults: 50,
+        });
+        if (reqId !== state.trendingReqId) return;
+        const ids = (searchData.items || [])
+          .map((it) => it.id?.videoId)
+          .filter(Boolean);
+        if (ids.length) {
+          const detailsData = await ytFetch('videos', {
+            part: 'snippet,contentDetails,statistics',
+            id: ids.join(','),
+          });
+          if (reqId !== state.trendingReqId) return;
+          items = (detailsData.items || [])
+            .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
+            .map(mapVideoItem)
+            .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
+            .slice(0, 20);
+        }
+      } else {
+        const data = await ytFetch('videos', {
+          part: 'snippet,contentDetails,statistics',
+          chart: 'mostPopular',
+          regionCode: 'IT',
+          maxResults: 50,
+          videoCategoryId: categoryId !== '0' ? categoryId : undefined,
+        });
+        if (reqId !== state.trendingReqId) return;
+        items = (data.items || [])
+          .filter((v) => {
+            if (isShortVideo(v.snippet, v.contentDetails)) return false;
+            const pub = Date.parse(v.snippet?.publishedAt || '');
+            return Number.isFinite(pub) && pub >= cutoffMs;
+          })
+          .map(mapVideoItem)
+          .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
+          .slice(0, 20);
+      }
       if (!items.length) {
         setStatus(status, `Nessun video nelle ultime ${label} per questa categoria. Prova ad ampliare il periodo.`);
       } else {
