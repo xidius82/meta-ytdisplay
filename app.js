@@ -426,18 +426,33 @@
           videoCategoryId: categoryId !== '0' ? categoryId : undefined,
         });
         if (reqId !== state.trendingReqId) return;
-        items = (data.items || [])
+        const nonShorts = (data.items || []).filter(
+          (v) => !isShortVideo(v.snippet, v.contentDetails)
+        );
+        items = nonShorts
           .filter((v) => {
-            if (isShortVideo(v.snippet, v.contentDetails)) return false;
             const pub = Date.parse(v.snippet?.publishedAt || '');
             return Number.isFinite(pub) && pub >= cutoffMs;
           })
           .map(mapVideoItem)
           .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
           .slice(0, 20);
+        if (!items.length && nonShorts.length) {
+          items = nonShorts
+            .map(mapVideoItem)
+            .sort((a, b) => Date.parse(b.publishedAt || '') - Date.parse(a.publishedAt || ''))
+            .slice(0, 20);
+          setStatus(status, `Nessun video nelle ultime ${label} — mostro i più recenti in classifica.`);
+          list.classList.remove('loading');
+          renderItems(list, items);
+          return;
+        }
       }
       if (!items.length) {
         setStatus(status, `Nessun video nelle ultime ${label} per questa categoria. Prova ad ampliare il periodo.`);
+        list.innerHTML = '';
+        list.classList.remove('loading');
+        return;
       } else {
         setStatus(status, '');
       }
