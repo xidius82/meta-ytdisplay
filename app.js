@@ -94,21 +94,6 @@
     return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
   }
 
-  const CATEGORY_QUERIES = {
-    '0': 'italia|italiano',
-    '10': 'musica|canzone|official|video',
-    '20': 'ita|gameplay|minecraft|fortnite|fifa|ps5|pc',
-    '28': 'ita|recensione|unboxing|tech|iphone|android|pc',
-    '25': 'italia|news|tg|oggi|cronaca',
-    '17': 'italia|serie a|calcio|highlights|sport',
-  };
-
-  function isItalianVideo(sn) {
-    const lang = (sn?.defaultAudioLanguage || sn?.defaultLanguage || '').toLowerCase();
-    // Accept Italian explicitly or unset language (many Italian creators leave it empty), reject other languages
-    return !lang || lang.startsWith('it');
-  }
-
   function isShortVideo(sn, cd) {
     const sec = parseDurationSeconds(cd?.duration);
     if (sec > 0 && sec <= 120) return true;
@@ -365,7 +350,7 @@
     };
   }
 
-  // Home / Trending (applies time window & view count sorting to all categories including Tendenze)
+  // Home / Trending (uses YouTube's official chart=mostPopular per category, zero keywords, 1 quota unit)
   async function loadTrending(categoryId = '0') {
     const reqId = ++state.trendingReqId;
     const status = $('#homeStatus');
@@ -377,38 +362,31 @@
     }
     const hours = Number(state.catWindowHours) || 48;
     const label = hours === 24 ? '24h' : hours === 48 ? '48h' : '7g';
+    const cutoffMs = Date.now() - hours * 60 * 60 * 1000;
     setStatus(status, `Caricamento più visti (${label})…`);
     try {
-      let items = [];
-      const publishedAfter = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-      const searchData = await ytFetch('search', {
-        part: 'snippet',
-        q: CATEGORY_QUERIES[categoryId] || 'italia',
-        type: 'video',
-        videoCategoryId: categoryId !== '0' ? categoryId : undefined,
+      const data = await ytFetch('videos', {
+        part: 'snippet,contentDetails,statistics',
+        chart: 'mostPopular',
         regionCode: 'IT',
-        relevanceLanguage: 'it',
-        publishedAfter,
-        order: 'viewCount',
         maxResults: 50,
+        videoCategoryId: categoryId !== '0' ? categoryId : undefined,
       });
       if (reqId !== state.trendingReqId) return;
-      const ids = (searchData.items || [])
-        .map((it) => it.id?.videoId)
-        .filter(Boolean);
-      if (ids.length) {
-        const detailsData = await ytFetch('videos', {
-          part: 'snippet,contentDetails,statistics',
-          id: ids.join(','),
-        });
-        if (reqId !== state.trendingReqId) return;
-        items = (detailsData.items || [])
-          .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
-          .map(mapVideoItem)
-          .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
-          .slice(0, 20);
+      const items = (data.items || [])
+        .filter((v) => {
+          if (isShortVideo(v.snippet, v.contentDetails)) return false;
+          const pub = Date.parse(v.snippet?.publishedAt || '');
+          return Number.isFinite(pub) && pub >= cutoffMs;
+        })
+        .map(mapVideoItem)
+        .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
+        .slice(0, 20);
+      if (!items.length) {
+        setStatus(status, `Nessun video nelle ultime ${label} per questa categoria. Prova ad ampliare il periodo.`);
+      } else {
+        setStatus(status, '');
       }
-      setStatus(status, '');
       renderItems(list, items);
     } catch (err) {
       if (reqId !== state.trendingReqId) return;
