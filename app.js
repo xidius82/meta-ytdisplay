@@ -508,6 +508,9 @@
       if (reqId !== state.searchReqId) return;
       state.nextPageToken = data.nextPageToken || '';
       const items = (data.items || []).map(mapSearchItem);
+      if (params.order === 'date') {
+        items.sort((a, b) => Date.parse(b.publishedAt || '') - Date.parse(a.publishedAt || ''));
+      }
       setStatus(status, '');
       if (append) {
         items.forEach((item) => {
@@ -535,6 +538,7 @@
     switchView('search');
     $('#searchInput').value = item.channelTitle || item.title;
     $('#typeFilter').value = 'video';
+    $('#orderFilter').value = 'date';
     runSearch(false);
   }
 
