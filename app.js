@@ -245,6 +245,7 @@
     const img = document.createElement('img');
     img.className = item.kind === 'channel' ? 'card-thumb round' : 'card-thumb';
     img.loading = 'lazy';
+    img.decoding = 'async';
     img.alt = '';
     img.onerror = () => {
       img.onerror = null;
@@ -568,10 +569,25 @@
     }
   };
 
+  let ytApiRequested = false;
+  function ensureYouTubeIframeApi() {
+    if (state.ytReady || ytApiRequested || (window.YT && window.YT.Player)) return;
+    ytApiRequested = true;
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.async = true;
+    s.onerror = () => {
+      ytApiRequested = false;
+      setStatus($('#playerErrorBanner'), 'Lettore YouTube non disponibile. Verifica la connessione.', 'error');
+    };
+    document.head.appendChild(s);
+  }
+
   function loadOrCreatePlayer(opts) {
     setStatus($('#playerErrorBanner'), '');
     if (!state.ytReady || !window.YT || !window.YT.Player) {
       state.pendingPlayerOpts = opts;
+      ensureYouTubeIframeApi();
       if (state.ytLoadTimer) clearTimeout(state.ytLoadTimer);
       state.ytLoadTimer = setTimeout(() => {
         if (!state.ytReady) {
