@@ -917,6 +917,13 @@
     });
 
     // Search
+    const syncDurationFilter = () => {
+      const isVideo = $('#typeFilter').value === 'video';
+      $('#durationFilter').disabled = !isVideo;
+      if (!isVideo) $('#durationFilter').value = 'any';
+    };
+    $('#typeFilter').addEventListener('change', syncDurationFilter);
+    syncDurationFilter();
     $('#searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
       runSearch(false);

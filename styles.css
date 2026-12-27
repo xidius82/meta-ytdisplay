@@ -193,6 +193,11 @@ select {
   font-size: 18px;
 }
 
+.filter-row select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Buttons */
 .btn,
 .icon-btn,
