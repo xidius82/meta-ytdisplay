@@ -368,6 +368,7 @@
     const hours = Number(state.catWindowHours) || 48;
     const label = hours === 24 ? '24h' : hours === 48 ? '48h' : '7g';
     const cutoffMs = Date.now() - hours * 60 * 60 * 1000;
+    list.classList.add('loading');
     setStatus(status, categoryId === 'ai' ? `Caricamento AI (${label})…` : `Caricamento più visti (${label})…`);
     try {
       let items = [];
@@ -423,9 +424,11 @@
       } else {
         setStatus(status, '');
       }
+      list.classList.remove('loading');
       renderItems(list, items);
     } catch (err) {
       if (reqId !== state.trendingReqId) return;
+      list.classList.remove('loading');
       setStatus(status, err.message, 'error');
     }
   }
@@ -729,6 +732,8 @@
       items.forEach((thread) => {
         const sn = thread.snippet?.topLevelComment?.snippet;
         if (!sn) return;
+        const body = decodeHtml(sn.textOriginal || sn.textDisplay || '').trim();
+        if (!body) return;
         const card = document.createElement('div');
         card.className = 'comment-card';
         card.setAttribute('role', 'listitem');
@@ -737,7 +742,7 @@
         author.textContent = sn.authorDisplayName || 'Utente';
         const text = document.createElement('div');
         text.className = 'comment-text';
-        text.textContent = decodeHtml(sn.textOriginal || sn.textDisplay || '');
+        text.textContent = body;
         card.append(author, text);
         el.appendChild(card);
       });
@@ -774,9 +779,12 @@
     const btn = $('#saveLaterBtn');
     if (!state.currentVideo) {
       btn.textContent = '☆ Salva';
+      btn.setAttribute('aria-label', 'Salva in Guarda più tardi');
       return;
     }
-    btn.textContent = isSaved(state.currentVideo.id) ? '★ Salvato' : '☆ Salva';
+    const saved = isSaved(state.currentVideo.id);
+    btn.textContent = saved ? '★ Salvato' : '☆ Salva';
+    btn.setAttribute('aria-label', saved ? 'Rimuovi dai salvati' : 'Salva in Guarda più tardi');
   }
 
   function renderLibrary() {
@@ -896,6 +904,7 @@
       state.speedIndex = (state.speedIndex + 1) % SPEEDS.length;
       const sp = SPEEDS[state.speedIndex];
       $('#speedBtn').textContent = `${sp}×`;
+      $('#speedBtn').setAttribute('aria-label', `Velocità ${sp}×`);
       if (state.playerReady) state.player?.setPlaybackRate?.(sp);
     });
     $('#saveLaterBtn').addEventListener('click', () => toggleSaved(state.currentVideo));
@@ -941,7 +950,8 @@
 
     // API Key
     $('#apiKeyInput').value = state.apiKey;
-    $('#saveKeyBtn').addEventListener('click', () => {
+    $('#keyForm').addEventListener('submit', (e) => {
+      e.preventDefault();
       const val = $('#apiKeyInput').value.trim();
       if (!val) {
         setStatus($('#keyStatus'), 'Incolla una API key valida.', 'error');

@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=9">
   <title>YTDisplay</title>
 </head>
 <body>
@@ -145,12 +145,14 @@
             La chiave resta salvata <strong>solo in locale</strong> su questo dispositivo (<code>localStorage</code>).
             Serve per ricerca, tendenze, canali, playlist e commenti.
           </p>
-          <label class="label" for="apiKeyInput">API KEY</label>
-          <input id="apiKeyInput" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
-          <div class="key-actions">
-            <button id="saveKeyBtn" class="btn primary" type="button">Salva e attiva</button>
-            <button id="removeKeyBtn" class="btn danger" type="button">Rimuovi</button>
-          </div>
+          <form id="keyForm" autocomplete="off">
+            <label class="label" for="apiKeyInput">API KEY</label>
+            <input id="apiKeyInput" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+            <div class="key-actions">
+              <button id="saveKeyBtn" class="btn primary" type="submit">Salva e attiva</button>
+              <button id="removeKeyBtn" class="btn danger" type="button">Rimuovi</button>
+            </div>
+          </form>
           <div id="keyStatus" class="status-line hidden" role="status" aria-live="polite"></div>
 
           <div class="key-help">
@@ -194,6 +196,6 @@
   </div>
 
   <script src="https://www.youtube.com/iframe_api" defer></script>
-  <script src="./app.js?v=8" defer></script>
+  <script src="./app.js?v=9" defer></script>
 </body>
 </html>

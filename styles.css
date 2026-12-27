@@ -277,6 +277,12 @@ select {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: opacity 160ms ease;
+}
+
+.video-list.loading {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .card {
