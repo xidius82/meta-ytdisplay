@@ -95,12 +95,12 @@
   }
 
   const CATEGORY_QUERIES = {
-    '0': 'italia',
-    '10': 'musica italiana',
-    '20': 'gaming ita',
-    '28': 'tech recensione ita',
-    '25': 'news italia oggi',
-    '17': 'sport italia',
+    '0': 'italia|italiano',
+    '10': 'musica|canzone|official|video',
+    '20': 'ita|gameplay|minecraft|fortnite|fifa|ps5|pc',
+    '28': 'ita|recensione|unboxing|tech|iphone|android|pc',
+    '25': 'italia|news|tg|oggi|cronaca',
+    '17': 'italia|serie a|calcio|highlights|sport',
   };
 
   function isItalianVideo(sn) {
