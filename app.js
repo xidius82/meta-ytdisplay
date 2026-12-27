@@ -323,17 +323,45 @@
       setStatus(status, 'Vai nella scheda Key e inserisci la tua YouTube Data API v3 key per vedere le tendenze.', 'error');
       return;
     }
-    setStatus(status, 'Caricamento tendenze…');
+    setStatus(status, categoryId === '0' ? 'Caricamento tendenze…' : 'Caricamento ultimi più visti…');
     try {
-      const data = await ytFetch('videos', {
-        part: 'snippet,contentDetails,statistics',
-        chart: 'mostPopular',
-        regionCode: 'IT',
-        maxResults: 20,
-        videoCategoryId: categoryId !== '0' ? categoryId : undefined,
-      });
-      if (reqId !== state.trendingReqId) return;
-      const items = (data.items || []).map(mapVideoItem);
+      let items = [];
+      if (categoryId === '0') {
+        const data = await ytFetch('videos', {
+          part: 'snippet,contentDetails,statistics',
+          chart: 'mostPopular',
+          regionCode: 'IT',
+          maxResults: 20,
+        });
+        if (reqId !== state.trendingReqId) return;
+        items = (data.items || []).map(mapVideoItem);
+      } else {
+        const publishedAfter = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const searchData = await ytFetch('search', {
+          part: 'snippet',
+          type: 'video',
+          videoCategoryId: categoryId,
+          regionCode: 'IT',
+          relevanceLanguage: 'it',
+          publishedAfter,
+          order: 'viewCount',
+          maxResults: 20,
+        });
+        if (reqId !== state.trendingReqId) return;
+        const ids = (searchData.items || [])
+          .map((it) => it.id?.videoId)
+          .filter(Boolean);
+        if (ids.length) {
+          const detailsData = await ytFetch('videos', {
+            part: 'snippet,contentDetails,statistics',
+            id: ids.join(','),
+          });
+          if (reqId !== state.trendingReqId) return;
+          items = (detailsData.items || [])
+            .map(mapVideoItem)
+            .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
+        }
+      }
       setStatus(status, '');
       renderItems(list, items);
     } catch (err) {
