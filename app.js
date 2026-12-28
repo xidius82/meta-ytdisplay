@@ -481,6 +481,43 @@
             notice = `Nessun video nelle ultime ${label} — mostro i più visti in classifica.`;
           }
         }
+        // If mostPopular still has fewer than 20 Italian non-Short videos, top up via Italian search
+        if (items.length < 20) {
+          const CATEGORY_TOPUP_QUERY = {
+            '0': 'italia',
+            '10': 'musica italiana',
+            '20': 'gameplay ita',
+            '25': 'news italia',
+            '17': 'sport italia',
+          };
+          const seen = new Set(items.map((x) => x.id));
+          const topupSearch = await ytFetch('search', {
+            part: 'snippet',
+            q: CATEGORY_TOPUP_QUERY[categoryId] || 'italia',
+            type: 'video',
+            videoCategoryId: categoryId !== '0' ? categoryId : undefined,
+            regionCode: 'IT',
+            relevanceLanguage: 'it',
+            order: 'relevance',
+            maxResults: 50,
+          });
+          if (reqId !== state.trendingReqId) return;
+          const topupIds = (topupSearch.items || [])
+            .map((it) => it.id?.videoId)
+            .filter((id) => id && !seen.has(id));
+          if (topupIds.length) {
+            const topupDetails = await ytFetch('videos', {
+              part: 'snippet,contentDetails,statistics',
+              id: topupIds.join(','),
+            });
+            if (reqId !== state.trendingReqId) return;
+            const more = (topupDetails.items || [])
+              .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
+              .map(mapVideoItem)
+              .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
+            items = items.concat(more).slice(0, 20);
+          }
+        }
       }
       if (!items.length) {
         setStatus(status, `Nessun video nelle ultime ${label} per questa categoria. Prova ad ampliare il periodo.`);
