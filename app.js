@@ -398,7 +398,7 @@
           regionCode: 'IT',
           relevanceLanguage: 'it',
           publishedAfter,
-          order: 'viewCount',
+          order: 'relevance',
           maxResults: 50,
         });
         if (reqId !== state.trendingReqId) return;
