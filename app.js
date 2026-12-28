@@ -427,7 +427,7 @@
         });
         if (reqId !== state.trendingReqId) return;
         const nonShorts = (data.items || []).filter(
-          (v) => !isShortVideo(v.snippet, v.contentDetails)
+          (v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet)
         );
         items = nonShorts
           .filter((v) => {
