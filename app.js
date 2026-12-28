@@ -367,13 +367,17 @@
     };
   }
 
+  const HOME_CACHE_TTL_MS = 20 * 60 * 1000; // 20 min to protect YouTube Data API search quota
+  const homeCache = new Map();
+  const relatedCache = new Map();
+
   function isItalianVideo(sn) {
     const lang = (sn?.defaultAudioLanguage || sn?.defaultLanguage || '').toLowerCase();
-    return !lang || lang.startsWith('it');
+    return !lang || lang === 'it' || lang.startsWith('it-');
   }
 
-  // Home / Trending (always aims for at least 20 Italian non-Short videos per section)
-  async function loadTrending(categoryId = '0') {
+  // Home / Trending (20-min cache per category/window; merges, dedupes, sorts ALL before slicing to 20)
+  async function loadTrending(categoryId = '0', { forceRefresh = false } = {}) {
     const reqId = ++state.trendingReqId;
     const status = $('#homeStatus');
     const list = $('#homeList');
@@ -385,16 +389,37 @@
     const hours = Number(state.catWindowHours) || 48;
     const label = hours === 24 ? '24h' : hours === 48 ? '48h' : '7g';
     const cutoffMs = Date.now() - hours * 60 * 60 * 1000;
+    const cacheKey = `${categoryId}:${hours}`;
+    if (!forceRefresh) {
+      const cached = homeCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < HOME_CACHE_TTL_MS) {
+        setStatus(status, cached.notice);
+        list.classList.remove('loading');
+        renderItems(list, cached.items);
+        return;
+      }
+    }
     list.classList.add('loading');
     setStatus(status, categoryId === 'ai' ? `Caricamento AI (${label})…` : `Caricamento più visti (${label})…`);
     try {
-      let items = [];
-      let notice = '';
+      const pool = new Map();
+      const addItems = (rawItems) => {
+        (rawItems || []).forEach((v) => {
+          const id = typeof v.id === 'string' ? v.id : v.id?.videoId;
+          if (!id || pool.has(id)) return;
+          if (isShortVideo(v.snippet, v.contentDetails) || !isItalianVideo(v.snippet)) return;
+          const pub = Date.parse(v.snippet?.publishedAt || '');
+          if (!Number.isFinite(pub) || pub < cutoffMs) return;
+          pool.set(id, mapVideoItem(v));
+        });
+      };
+
+      const publishedAfter = new Date(cutoffMs).toISOString();
       if (categoryId === 'ai') {
-        const publishedAfter = new Date(cutoffMs).toISOString();
+        const aiQuery = '"intelligenza artificiale"|"modelli ai"|chatgpt|"claude ai"|"google gemini"';
         const searchData = await ytFetch('search', {
           part: 'snippet',
-          q: 'intelligenza artificiale|chatgpt|claude|gemini|modelli ai',
+          q: aiQuery,
           type: 'video',
           regionCode: 'IT',
           relevanceLanguage: 'it',
@@ -403,27 +428,19 @@
           maxResults: 50,
         });
         if (reqId !== state.trendingReqId) return;
-        const recentIds = (searchData.items || [])
-          .map((it) => it.id?.videoId)
-          .filter(Boolean);
-        let recentItems = [];
-        if (recentIds.length) {
+        const ids = (searchData.items || []).map((it) => it.id?.videoId).filter(Boolean);
+        if (ids.length) {
           const detailsData = await ytFetch('videos', {
             part: 'snippet,contentDetails,statistics',
-            id: recentIds.join(','),
+            id: ids.join(','),
           });
           if (reqId !== state.trendingReqId) return;
-          recentItems = (detailsData.items || [])
-            .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
-            .map(mapVideoItem)
-            .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
+          addItems(detailsData.items);
         }
-        items = recentItems.slice(0, 20);
-        if (items.length < 20) {
-          const seen = new Set(items.map((x) => x.id));
+        if (pool.size < 20) {
           const extraSearch = await ytFetch('search', {
             part: 'snippet',
-            q: 'intelligenza artificiale|chatgpt|claude|gemini|modelli ai',
+            q: aiQuery,
             type: 'video',
             regionCode: 'IT',
             relevanceLanguage: 'it',
@@ -434,21 +451,14 @@
           if (reqId !== state.trendingReqId) return;
           const extraIds = (extraSearch.items || [])
             .map((it) => it.id?.videoId)
-            .filter((id) => id && !seen.has(id));
+            .filter((id) => id && !pool.has(id));
           if (extraIds.length) {
             const extraDetails = await ytFetch('videos', {
               part: 'snippet,contentDetails,statistics',
               id: extraIds.join(','),
             });
             if (reqId !== state.trendingReqId) return;
-            const more = (extraDetails.items || [])
-              .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
-              .map(mapVideoItem)
-              .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
-            items = items.concat(more).slice(0, 20);
-            if (more.length) {
-              notice = `Integrati altri video AI italiani per mostrare ${items.length} risultati.`;
-            }
+            addItems(extraDetails.items);
           }
         }
       } else {
@@ -460,29 +470,15 @@
           videoCategoryId: categoryId !== '0' ? categoryId : undefined,
         });
         if (reqId !== state.trendingReqId) return;
-        const nonShorts = (data.items || []).filter(
-          (v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet)
-        );
-        const inWindow = nonShorts
-          .filter((v) => {
-            const pub = Date.parse(v.snippet?.publishedAt || '');
-            return Number.isFinite(pub) && pub >= cutoffMs;
-          })
-          .map(mapVideoItem)
-          .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
-        items = inWindow.slice(0, 20);
-        // If mostPopular in the selected window has fewer than 20 Italian non-Short videos,
-        // top up strictly within the same publishedAfter window via Italian search.
-        if (items.length < 20) {
+        addItems(data.items);
+        if (pool.size < 20) {
           const CATEGORY_TOPUP_QUERY = {
             '0': 'italia',
-            '10': 'musica italiana',
-            '20': 'gameplay ita',
-            '25': 'news italia',
-            '17': 'sport italia',
+            '10': '"musica italiana"|canzone',
+            '20': '"gameplay ita"|"minecraft ita"|"fortnite ita"',
+            '25': '"news italia"|"telegiornale"|cronaca',
+            '17': '"serie a"|"sport italia"|highlights',
           };
-          const publishedAfter = new Date(cutoffMs).toISOString();
-          const seen = new Set(items.map((x) => x.id));
           const topupSearch = await ytFetch('search', {
             part: 'snippet',
             q: CATEGORY_TOPUP_QUERY[categoryId] || 'italia',
@@ -497,27 +493,27 @@
           if (reqId !== state.trendingReqId) return;
           const topupIds = (topupSearch.items || [])
             .map((it) => it.id?.videoId)
-            .filter((id) => id && !seen.has(id));
+            .filter((id) => id && !pool.has(id));
           if (topupIds.length) {
             const topupDetails = await ytFetch('videos', {
               part: 'snippet,contentDetails,statistics',
               id: topupIds.join(','),
             });
             if (reqId !== state.trendingReqId) return;
-            const more = (topupDetails.items || [])
-              .filter((v) => {
-                if (isShortVideo(v.snippet, v.contentDetails) || !isItalianVideo(v.snippet)) return false;
-                const pub = Date.parse(v.snippet?.publishedAt || '');
-                return Number.isFinite(pub) && pub >= cutoffMs;
-              })
-              .map(mapVideoItem)
-              .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
-            items = items.concat(more).slice(0, 20);
+            addItems(topupDetails.items);
           }
         }
       }
+
+      const items = Array.from(pool.values())
+        .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
+        .slice(0, 20);
+      const notice = !items.length
+        ? `Nessun video nelle ultime ${label} per questa categoria. Prova ad ampliare il periodo.`
+        : '';
+      homeCache.set(cacheKey, { items, notice, ts: Date.now() });
       if (!items.length) {
-        setStatus(status, `Nessun video nelle ultime ${label} per questa categoria. Prova ad ampliare il periodo.`);
+        setStatus(status, notice);
         list.innerHTML = '';
         list.classList.remove('loading');
         return;
@@ -590,7 +586,7 @@
             .map(mapVideoItem);
         }
       }
-      if (params.order === 'date') {
+      if (!append && params.order === 'date') {
         items.sort((a, b) => Date.parse(b.publishedAt || '') - Date.parse(a.publishedAt || ''));
       }
       setStatus(status, '');
@@ -614,14 +610,60 @@
     }
   }
 
-  // Channel & Playlist helpers
-  function openChannel(item) {
+  // Channel & Playlist helpers (uses channels.list -> playlistItems.list, 0 search quota!)
+  async function openChannel(item) {
     saveChannelLocally(item);
     switchView('search');
+    const channelId = item.channelId || (item.kind === 'channel' ? item.id : '');
     $('#searchInput').value = item.channelTitle || item.title;
     $('#typeFilter').value = 'video';
     $('#orderFilter').value = 'date';
-    runSearch(false);
+    $('#loadMoreBtn').classList.add('hidden');
+    state.nextPageToken = '';
+    if (!channelId) {
+      runSearch(false);
+      return;
+    }
+    const status = $('#searchStatus');
+    const list = $('#searchResults');
+    const reqId = ++state.searchReqId;
+    list.innerHTML = '';
+    setStatus(status, `Caricamento ultimi video di ${item.channelTitle || item.title}…`);
+    try {
+      const chData = await ytFetch('channels', {
+        part: 'contentDetails',
+        id: channelId,
+      });
+      if (reqId !== state.searchReqId) return;
+      const uploadsPlaylistId = chData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      if (!uploadsPlaylistId) {
+        runSearch(false);
+        return;
+      }
+      const plData = await ytFetch('playlistItems', {
+        part: 'snippet',
+        playlistId: uploadsPlaylistId,
+        maxResults: 20,
+      });
+      if (reqId !== state.searchReqId) return;
+      const ids = (plData.items || [])
+        .map((it) => it.snippet?.resourceId?.videoId)
+        .filter(Boolean);
+      let items = [];
+      if (ids.length) {
+        const detailsData = await ytFetch('videos', {
+          part: 'snippet,contentDetails,statistics',
+          id: ids.join(','),
+        });
+        if (reqId !== state.searchReqId) return;
+        items = (detailsData.items || []).map(mapVideoItem);
+      }
+      setStatus(status, '');
+      renderItems(list, items);
+    } catch (err) {
+      if (reqId !== state.searchReqId) return;
+      setStatus(status, err.message, 'error');
+    }
   }
 
   function saveChannelLocally(item) {
@@ -821,6 +863,10 @@
   async function loadRelated(title, currentId) {
     const requestedId = currentId;
     const el = $('#playerRelated');
+    if (relatedCache.has(requestedId)) {
+      renderItems(el, relatedCache.get(requestedId));
+      return;
+    }
     el.innerHTML = '<div class="status-line">Caricamento correlati…</div>';
     try {
       const data = await ytFetch('search', {
@@ -833,6 +879,7 @@
       const items = (data.items || [])
         .map(mapSearchItem)
         .filter((it) => it.id && it.id !== requestedId);
+      relatedCache.set(requestedId, items);
       renderItems(el, items);
     } catch (err) {
       if (state.currentVideo?.id !== requestedId) return;
@@ -999,16 +1046,23 @@
       loadTrending(state.currentCat);
     });
     $('#refreshHomeBtn').addEventListener('click', () => {
-      loadTrending(state.currentCat);
+      loadTrending(state.currentCat, { forceRefresh: true });
     });
 
     // Search
+    const resetPagination = () => {
+      state.nextPageToken = '';
+      $('#loadMoreBtn').classList.add('hidden');
+    };
     const syncDurationFilter = () => {
       const isVideo = $('#typeFilter').value === 'video';
       $('#durationFilter').disabled = !isVideo;
       if (!isVideo) $('#durationFilter').value = 'any';
+      resetPagination();
     };
     $('#typeFilter').addEventListener('change', syncDurationFilter);
+    $('#orderFilter').addEventListener('change', resetPagination);
+    $('#durationFilter').addEventListener('change', resetPagination);
     syncDurationFilter();
     $('#searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
