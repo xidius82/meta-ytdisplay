@@ -427,7 +427,8 @@
             type: 'video',
             regionCode: 'IT',
             relevanceLanguage: 'it',
-            order: 'relevance',
+            publishedAfter,
+            order: 'date',
             maxResults: 50,
           });
           if (reqId !== state.trendingReqId) return;
@@ -470,18 +471,8 @@
           .map(mapVideoItem)
           .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
         items = inWindow.slice(0, 20);
-        if (items.length < 20 && nonShorts.length > items.length) {
-          const seen = new Set(items.map((x) => x.id));
-          const extra = nonShorts
-            .filter((v) => !seen.has(v.id))
-            .map(mapVideoItem)
-            .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
-          items = items.concat(extra).slice(0, 20);
-          if (inWindow.length === 0) {
-            notice = `Nessun video nelle ultime ${label} — mostro i più visti in classifica.`;
-          }
-        }
-        // If mostPopular still has fewer than 20 Italian non-Short videos, top up via Italian search
+        // If mostPopular in the selected window has fewer than 20 Italian non-Short videos,
+        // top up strictly within the same publishedAfter window via Italian search.
         if (items.length < 20) {
           const CATEGORY_TOPUP_QUERY = {
             '0': 'italia',
@@ -490,6 +481,7 @@
             '25': 'news italia',
             '17': 'sport italia',
           };
+          const publishedAfter = new Date(cutoffMs).toISOString();
           const seen = new Set(items.map((x) => x.id));
           const topupSearch = await ytFetch('search', {
             part: 'snippet',
@@ -498,6 +490,7 @@
             videoCategoryId: categoryId !== '0' ? categoryId : undefined,
             regionCode: 'IT',
             relevanceLanguage: 'it',
+            publishedAfter,
             order: 'relevance',
             maxResults: 50,
           });
@@ -512,7 +505,11 @@
             });
             if (reqId !== state.trendingReqId) return;
             const more = (topupDetails.items || [])
-              .filter((v) => !isShortVideo(v.snippet, v.contentDetails) && isItalianVideo(v.snippet))
+              .filter((v) => {
+                if (isShortVideo(v.snippet, v.contentDetails) || !isItalianVideo(v.snippet)) return false;
+                const pub = Date.parse(v.snippet?.publishedAt || '');
+                return Number.isFinite(pub) && pub >= cutoffMs;
+              })
               .map(mapVideoItem)
               .sort((a, b) => Number(b.views || 0) - Number(a.views || 0));
             items = items.concat(more).slice(0, 20);
